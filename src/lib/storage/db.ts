@@ -247,3 +247,102 @@ export async function exportShiftsCsv(): Promise<string> {
 
   return [headers.join(','), ...rows].join('\n');
 }
+
+export async function seedSampleShifts(): Promise<number> {
+  const db = await getDatabase();
+  const tx = db.transaction('shifts', 'readwrite');
+  const store = tx.objectStore('shifts');
+
+  const now = Date.now();
+  const sampleShifts: Shift[] = [
+    {
+      id: `seed-1`,
+      startTime: new Date(now - 1 * 86400000).toISOString(),
+      endTime: new Date(now - 1 * 86400000 + 5 * 3600000).toISOString(),
+      onlineDurationMinutes: 300,
+      passengerFares: 145.50,
+      tips: 8.00,
+      tripsCount: 9,
+      primaryZoneId: 'sliema-gzira',
+      notes: 'Evening peak along The Strand and Ferries',
+    },
+    {
+      id: `seed-2`,
+      startTime: new Date(now - 2 * 86400000).toISOString(),
+      endTime: new Date(now - 2 * 86400000 + 6 * 3600000).toISOString(),
+      onlineDurationMinutes: 360,
+      passengerFares: 195.00,
+      tips: 12.50,
+      tripsCount: 11,
+      primaryZoneId: 'st-julians-paceville',
+      notes: 'Friday night clubbing and bar dispersal',
+    },
+    {
+      id: `seed-3`,
+      startTime: new Date(now - 3 * 86400000).toISOString(),
+      endTime: new Date(now - 3 * 86400000 + 7 * 3600000).toISOString(),
+      onlineDurationMinutes: 420,
+      passengerFares: 180.00,
+      tips: 10.00,
+      tripsCount: 10,
+      primaryZoneId: 'airport-luqa',
+      notes: 'Midday arrivals wave at MIA',
+    },
+    {
+      id: `seed-4`,
+      startTime: new Date(now - 4 * 86400000).toISOString(),
+      endTime: new Date(now - 4 * 86400000 + 4 * 3600000).toISOString(),
+      onlineDurationMinutes: 240,
+      passengerFares: 95.00,
+      tips: 4.00,
+      tripsCount: 6,
+      primaryZoneId: 'valletta-floriana',
+      notes: 'Cruise passenger pickups at Waterfront',
+    },
+    {
+      id: `seed-5`,
+      startTime: new Date(now - 5 * 86400000).toISOString(),
+      endTime: new Date(now - 5 * 86400000 + 5 * 3600000).toISOString(),
+      onlineDurationMinutes: 300,
+      passengerFares: 152.00,
+      tips: 7.00,
+      tripsCount: 9,
+      primaryZoneId: 'sliema-gzira',
+      notes: 'Retail and dining trips',
+    },
+    {
+      id: `seed-6`,
+      startTime: new Date(now - 6 * 86400000).toISOString(),
+      endTime: new Date(now - 6 * 86400000 + 6 * 3600000).toISOString(),
+      onlineDurationMinutes: 360,
+      passengerFares: 188.00,
+      tips: 11.00,
+      tripsCount: 12,
+      primaryZoneId: 'st-julians-paceville',
+      notes: 'Nightlife shift',
+    },
+    {
+      id: `seed-7`,
+      startTime: new Date(now - 7 * 86400000).toISOString(),
+      endTime: new Date(now - 7 * 86400000 + 6 * 3600000).toISOString(),
+      onlineDurationMinutes: 360,
+      passengerFares: 160.00,
+      tips: 6.00,
+      tripsCount: 9,
+      primaryZoneId: 'st-pauls-bay-bugibba',
+      notes: 'Hotel zone transfers',
+    },
+  ];
+
+  for (const s of sampleShifts) {
+    await store.put(s);
+  }
+  await tx.done;
+  return sampleShifts.length;
+}
+
+export async function clearAllShifts(): Promise<void> {
+  const db = await getDatabase();
+  await db.clear('shifts');
+}
+

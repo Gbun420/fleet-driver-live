@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { X, Settings, Download, Upload, FileText, ShieldCheck, Check } from 'lucide-react';
 import { DriverSettings } from '@/types/domain';
-import { exportAllDataJson, importDataJson, exportShiftsCsv } from '@/lib/storage/db';
+import { exportAllDataJson, importDataJson, exportShiftsCsv, seedSampleShifts, clearAllShifts } from '@/lib/storage/db';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -284,6 +284,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="hidden"
                 />
               </label>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  const count = await seedSampleShifts();
+                  setStatusMessage(`Loaded ${count} sample Malta shifts into history!`);
+                  onDataImported();
+                }}
+                className="px-3 py-2 rounded bg-blue-950/70 hover:bg-blue-900 text-blue-300 text-xs font-semibold border border-blue-800/80 flex items-center gap-1.5 transition"
+              >
+                Load Sample Shift History
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  if (confirm('Clear all recorded shifts?')) {
+                    await clearAllShifts();
+                    setStatusMessage('Cleared all shift records.');
+                    onDataImported();
+                  }
+                }}
+                className="px-3 py-2 rounded bg-red-950/50 hover:bg-red-900 text-red-300 text-xs font-semibold border border-red-900/60 flex items-center gap-1.5 transition ml-auto"
+              >
+                Clear Shifts
+              </button>
             </div>
           </div>
 
