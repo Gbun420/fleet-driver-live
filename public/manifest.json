@@ -1,0 +1,16 @@
+{
+  "name": "Fleet Driver Live",
+  "short_name": "FleetDriver",
+  "description": "Professional operational decision-support for Malta Y-plate passenger drivers",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0f1d",
+  "theme_color": "#0a0f1d",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

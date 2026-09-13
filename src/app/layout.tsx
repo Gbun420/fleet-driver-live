@@ -1,0 +1,34 @@
+import type { Metadata, Viewport } from 'next';
+import './globals.css';
+
+export const metadata: Metadata = {
+  title: 'Fleet Driver Live — Malta Y-Plate Operations',
+  description: 'Professional real-time repositioning and earnings decision support for Malta Y-plate passenger transport drivers.',
+  manifest: '/manifest.json',
+  icons: {
+    icon: '/icon.svg',
+    apple: '/icon.svg',
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: '#0a0f1d',
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html lang="en" className="dark">
+      <body className="min-h-screen bg-[#0a0f1d] text-slate-100 antialiased selection:bg-blue-600 selection:text-white">
+        {children}
+      </body>
+    </html>
+  );
+}

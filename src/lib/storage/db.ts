@@ -1,0 +1,249 @@
+import { openDB, DBSchema, IDBPDatabase } from 'idb';
+import { Shift, Trip, DriverSettings, ManualBoltHeatObservation } from '@/types/domain';
+import { DEFAULT_SETTINGS } from '@/config/constants';
+
+interface FleetDriverDB extends DBSchema {
+  shifts: {
+    key: string;
+    value: Shift;
+    indexes: { 'by-start': string };
+  };
+  trips: {
+    key: string;
+    value: Trip;
+    indexes: { 'by-shift': string };
+  };
+  bolt_heat: {
+    key: string;
+    value: ManualBoltHeatObservation;
+    indexes: { 'by-timestamp': string };
+  };
+  settings: {
+    key: string;
+    value: DriverSettings;
+  };
+  active_shift: {
+    key: string;
+    value: {
+      shift: Shift;
+      lastUpdated: string;
+    };
+  };
+}
+
+const DB_NAME = 'fleet_driver_live_db';
+const DB_VERSION = 1;
+
+let dbPromise: Promise<IDBPDatabase<FleetDriverDB>> | null = null;
+
+export function getDatabase(): Promise<IDBPDatabase<FleetDriverDB>> {
+  if (typeof window === 'undefined') {
+    return Promise.reject(new Error('IndexedDB is only accessible in browser client environment'));
+  }
+
+  if (!dbPromise) {
+    dbPromise = openDB<FleetDriverDB>(DB_NAME, DB_VERSION, {
+      upgrade(db) {
+        if (!db.objectStoreNames.contains('shifts')) {
+          const shiftStore = db.createObjectStore('shifts', { keyPath: 'id' });
+          shiftStore.createIndex('by-start', 'startTime');
+        }
+        if (!db.objectStoreNames.contains('trips')) {
+          const tripStore = db.createObjectStore('trips', { keyPath: 'id' });
+          tripStore.createIndex('by-shift', 'shiftId');
+        }
+        if (!db.objectStoreNames.contains('bolt_heat')) {
+          const heatStore = db.createObjectStore('bolt_heat', { keyPath: 'id' });
+          heatStore.createIndex('by-timestamp', 'timestamp');
+        }
+        if (!db.objectStoreNames.contains('settings')) {
+          db.createObjectStore('settings');
+        }
+        if (!db.objectStoreNames.contains('active_shift')) {
+          db.createObjectStore('active_shift');
+        }
+      },
+    });
+  }
+
+  return dbPromise;
+}
+
+// Shifts Operations
+export async function getAllShifts(): Promise<Shift[]> {
+  try {
+    const db = await getDatabase();
+    const shifts = await db.getAllFromIndex('shifts', 'by-start');
+    return shifts.reverse(); // most recent first
+  } catch (err) {
+    console.error('[DB] getAllShifts failed:', err);
+    return [];
+  }
+}
+
+export async function saveShift(shift: Shift): Promise<void> {
+  const db = await getDatabase();
+  await db.put('shifts', shift);
+}
+
+// Active Shift (Recovery across refresh/crash)
+export async function getActiveShift(): Promise<Shift | null> {
+  try {
+    const db = await getDatabase();
+    const record = await db.get('active_shift', 'current');
+    return record?.shift || null;
+  } catch (err) {
+    console.error('[DB] getActiveShift error:', err);
+    return null;
+  }
+}
+
+export async function setActiveShift(shift: Shift | null): Promise<void> {
+  try {
+    const db = await getDatabase();
+    if (shift) {
+      await db.put('active_shift', { shift, lastUpdated: new Date().toISOString() }, 'current');
+    } else {
+      await db.delete('active_shift', 'current');
+    }
+  } catch (err) {
+    console.error('[DB] setActiveShift error:', err);
+  }
+}
+
+// Bolt Heat Observations
+export async function saveBoltHeatObservation(obs: ManualBoltHeatObservation): Promise<void> {
+  try {
+    const db = await getDatabase();
+    await db.put('bolt_heat', obs);
+  } catch (err) {
+    console.error('[DB] saveBoltHeatObservation error:', err);
+  }
+}
+
+export async function getRecentBoltHeatObservations(maxAgeMinutes: number = 20): Promise<ManualBoltHeatObservation[]> {
+  try {
+    const db = await getDatabase();
+    const all = await db.getAllFromIndex('bolt_heat', 'by-timestamp');
+    const threshold = Date.now() - maxAgeMinutes * 60 * 1000;
+    return all.filter((o) => new Date(o.timestamp).getTime() >= threshold);
+  } catch (err) {
+    console.error('[DB] getRecentBoltHeatObservations error:', err);
+    return [];
+  }
+}
+
+// Settings Operations
+export async function getDriverSettings(): Promise<DriverSettings> {
+  try {
+    const db = await getDatabase();
+    const saved = await db.get('settings', 'driver_settings');
+    return saved ? { ...DEFAULT_SETTINGS, ...saved } : DEFAULT_SETTINGS;
+  } catch (err) {
+    console.error('[DB] getDriverSettings error:', err);
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export async function saveDriverSettings(settings: DriverSettings): Promise<void> {
+  try {
+    const db = await getDatabase();
+    await db.put('settings', settings, 'driver_settings');
+  } catch (err) {
+    console.error('[DB] saveDriverSettings error:', err);
+  }
+}
+
+// Data Export & Import
+export async function exportAllDataJson(): Promise<string> {
+  const db = await getDatabase();
+  const shifts = await db.getAll('shifts');
+  const trips = await db.getAll('trips');
+  const settings = (await db.get('settings', 'driver_settings')) || DEFAULT_SETTINGS;
+  const boltHeat = await db.getAll('bolt_heat');
+
+  const exportPayload = {
+    version: '1.0',
+    exportedAt: new Date().toISOString(),
+    data: {
+      shifts,
+      trips,
+      settings,
+      boltHeat,
+    },
+  };
+
+  return JSON.stringify(exportPayload, null, 2);
+}
+
+export async function importDataJson(jsonString: string): Promise<boolean> {
+  try {
+    const parsed = JSON.parse(jsonString);
+    if (!parsed?.data?.shifts) {
+      throw new Error('Invalid backup file structure: missing shifts array');
+    }
+
+    const db = await getDatabase();
+    const tx = db.transaction(['shifts', 'trips', 'settings', 'bolt_heat'], 'readwrite');
+
+    if (Array.isArray(parsed.data.shifts)) {
+      for (const shift of parsed.data.shifts) {
+        await tx.objectStore('shifts').put(shift);
+      }
+    }
+    if (Array.isArray(parsed.data.trips)) {
+      for (const trip of parsed.data.trips) {
+        await tx.objectStore('trips').put(trip);
+      }
+    }
+    if (parsed.data.settings) {
+      await tx.objectStore('settings').put(parsed.data.settings, 'driver_settings');
+    }
+    if (Array.isArray(parsed.data.boltHeat)) {
+      for (const heat of parsed.data.boltHeat) {
+        await tx.objectStore('bolt_heat').put(heat);
+      }
+    }
+
+    await tx.done;
+    return true;
+  } catch (err) {
+    console.error('[DB] importDataJson error:', err);
+    return false;
+  }
+}
+
+export async function exportShiftsCsv(): Promise<string> {
+  const shifts = await getAllShifts();
+  const headers = [
+    'ID',
+    'Start Time',
+    'End Time',
+    'Duration (min)',
+    'Passenger Fares (€)',
+    'Tips (€)',
+    'Trips Count',
+    'Primary Zone',
+    'Fares Per Hour (€/h)',
+    'Notes',
+  ];
+
+  const rows = shifts.map((s) => {
+    const hours = s.onlineDurationMinutes > 0 ? s.onlineDurationMinutes / 60 : 0;
+    const rate = hours > 0 ? (s.passengerFares / hours).toFixed(2) : '0.00';
+    return [
+      `"${s.id}"`,
+      `"${s.startTime}"`,
+      `"${s.endTime || ''}"`,
+      s.onlineDurationMinutes,
+      s.passengerFares.toFixed(2),
+      s.tips.toFixed(2),
+      s.tripsCount,
+      `"${s.primaryZoneId}"`,
+      rate,
+      `"${(s.notes || '').replace(/"/g, '""')}"`,
+    ].join(',');
+  });
+
+  return [headers.join(','), ...rows].join('\n');
+}
