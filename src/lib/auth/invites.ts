@@ -72,15 +72,60 @@ async function writeStoreAtomic(store: InvitesStoreFile): Promise<void> {
   await fs.rename(tmpPath, filePath);
 }
 
-function generateInviteCode(): string {
-  // Unambiguous uppercase alphanumeric 8-char code (e.g., "A7K9M2P4")
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const bytes = crypto.randomBytes(8);
-  let code = '';
-  for (let i = 0; i < 8; i++) {
-    code += alphabet[bytes[i] % alphabet.length];
+const INVITE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function getAuthSecret(): string {
+  return (
+    process.env.AUTH_SECRET ||
+    process.env.SESSION_SECRET ||
+    'fleet-driver-live-local-hmac-secret-set-AUTH_SECRET-in-prod'
+  );
+}
+
+function encodeBase32(bytes: Uint8Array, length: number): string {
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += INVITE_CODE_ALPHABET[bytes[i % bytes.length] % INVITE_CODE_ALPHABET.length];
   }
-  return code;
+  return out;
+}
+
+function computeInviteSignature(email: string, nonce: string): string {
+  const mac = crypto
+    .createHmac('sha256', getAuthSecret())
+    .update(`invite:v1:${email.trim().toLowerCase()}:${nonce.trim().toUpperCase()}`)
+    .digest();
+  return encodeBase32(mac, 12);
+}
+
+function deriveStatelessInviteId(email: string, code: string): string {
+  const digest = crypto
+    .createHash('sha256')
+    .update(`${email.trim().toLowerCase()}:${code.trim().toUpperCase()}`)
+    .digest('hex')
+    .slice(0, 16);
+  return `stl_${digest}`;
+}
+
+function generateInviteCode(email: string): string {
+  // 8-char random nonce + 12-char HMAC-SHA256 signature (21 chars, case-insensitive)
+  const nonce = encodeBase32(crypto.randomBytes(8), 8);
+  const sig = computeInviteSignature(email, nonce);
+  return `${nonce}-${sig}`;
+}
+
+export function verifyStatelessInviteCode(rawEmail: string, rawCode: string): boolean {
+  const email = rawEmail.trim().toLowerCase();
+  const code = rawCode.trim().toUpperCase();
+  const dashIdx = code.indexOf('-');
+  if (!email || dashIdx <= 0 || dashIdx === code.length - 1) return false;
+
+  const nonce = code.slice(0, dashIdx);
+  const sig = code.slice(dashIdx + 1);
+  if (nonce.length !== 8 || sig.length !== 12) return false;
+
+  const expectedSig = computeInviteSignature(email, nonce);
+  return constantTimeEqual(sig, expectedSig);
 }
 
 export function buildInviteLink(origin: string, email: string, code: string): string {
@@ -167,7 +212,7 @@ export async function createInvite(
   emailError?: string;
 }> {
   const email = rawEmail.trim().toLowerCase();
-  const code = generateInviteCode();
+  const code = generateInviteCode(email);
   const inviteLink = buildInviteLink(origin, email, code);
   const nowIso = new Date().toISOString();
 
@@ -175,7 +220,7 @@ export async function createInvite(
   const emailResult = await sendInviteEmailViaResend(email, code, inviteLink);
 
   const newInvite: InviteRecord = {
-    id: crypto.randomUUID(),
+    id: deriveStatelessInviteId(email, code),
     email,
     code,
     role: 'driver',
@@ -236,20 +281,44 @@ export async function verifyAndConsumeInvite(
     const match = store.invites.find(
       (inv) =>
         inv.email === email &&
-        inv.status !== 'revoked' &&
         constantTimeEqual(inv.code.toUpperCase(), code)
     );
 
-    if (!match) return null;
+    if (match) {
+      if (match.status === 'revoked') {
+        return null;
+      }
+      const nowIso = new Date().toISOString();
+      if (match.status === 'pending') {
+        match.status = 'accepted';
+        match.acceptedAt = nowIso;
+      }
+      match.lastUsedAt = nowIso;
+      await writeStoreAtomic(store);
+      return match;
+    }
+
+    // Stateless fallback: if /tmp store was wiped on serverless cold start,
+    // verify the compact HMAC-SHA256 signature bound to email + AUTH_SECRET.
+    if (!verifyStatelessInviteCode(email, code)) {
+      return null;
+    }
 
     const nowIso = new Date().toISOString();
-    if (match.status === 'pending') {
-      match.status = 'accepted';
-      match.acceptedAt = nowIso;
-    }
-    match.lastUsedAt = nowIso;
+    const statelessRecord: InviteRecord = {
+      id: deriveStatelessInviteId(email, code),
+      email,
+      code,
+      role: 'driver',
+      status: 'accepted',
+      createdAt: nowIso,
+      createdBy: 'owner',
+      acceptedAt: nowIso,
+      lastUsedAt: nowIso,
+    };
+    store.invites.push(statelessRecord);
     await writeStoreAtomic(store);
-    return match;
+    return statelessRecord;
   });
 }
 
@@ -257,5 +326,10 @@ export async function isInviteActive(inviteId: string | undefined): Promise<bool
   if (!inviteId) return false;
   const store = await readStore();
   const found = store.invites.find((inv) => inv.id === inviteId);
-  return Boolean(found && found.status !== 'revoked');
+  if (found) {
+    return found.status !== 'revoked';
+  }
+  // Stateless invite IDs remain active across cold-started serverless instances
+  // unless explicitly revoked in the active instance's store.
+  return inviteId.startsWith('stl_');
 }

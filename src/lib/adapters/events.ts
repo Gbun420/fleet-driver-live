@@ -1,3 +1,4 @@
+import { parse } from 'date-fns';
 import { EventsData, MaltaEvent, ZoneId, SourceHealthItem } from '@/types/domain';
 import { ALL_ZONE_IDS, MALTA_ZONES } from '@/config/zones';
 import { serverCache } from './cache';
@@ -5,6 +6,24 @@ import { CACHE_TTL_EVENTS_SECONDS } from '@/config/constants';
 
 const CACHE_KEY = 'live_events_malta';
 const STALE_TOLERANCE_SECONDS = 7200; // 2 hours
+const USER_AGENT =
+  'Mozilla/5.0 (compatible; FleetDriverLive/1.0; Malta Driver Decision Support)';
+const WHATSON_URL = 'https://www.whatson.com.mt/';
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;|&apos;/g, "'")
+    .replace(/&ndash;/g, '–')
+    .replace(/&mdash;/g, '—')
+    .replace(/&rsquo;/g, '’')
+    .replace(/&lsquo;/g, '‘')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 /**
  * Maps an event locality/venue string to our standard ZoneId.
@@ -13,19 +32,141 @@ export function mapLocalityToZoneId(localityOrVenue: string): ZoneId {
   const text = localityOrVenue.toLowerCase();
   for (const zoneId of ALL_ZONE_IDS) {
     const zone = MALTA_ZONES[zoneId];
-    if (zone.aliases.some((alias) => text.includes(alias.toLowerCase())) || text.includes(zone.name.toLowerCase())) {
+    if (
+      zone.aliases.some((alias) => text.includes(alias.toLowerCase())) ||
+      text.includes(zone.name.toLowerCase())
+    ) {
       return zoneId;
     }
   }
 
-  // Common specific venues in Malta
-  if (text.includes('mfcc') || text.includes('ta qali') || text.includes('national stadium')) return 'attard-ta-qali';
-  if (text.includes('mcc') || text.includes('mediterranean conference centre') || text.includes('teatru manoel')) return 'valletta-floriana';
-  if (text.includes('uno') || text.includes('gianpula') || text.includes('clubbing')) return 'mdina-rabat';
-  if (text.includes('spinola') || text.includes('paceville') || text.includes('eden')) return 'st-julians-paceville';
-  if (text.includes('strand') || text.includes('tigne') || text.includes('ferries')) return 'sliema-gzira';
+  if (text.includes('mfcc') || text.includes('ta qali') || text.includes('national stadium'))
+    return 'attard-ta-qali';
+  if (
+    text.includes('mcc') ||
+    text.includes('mediterranean conference centre') ||
+    text.includes('teatru manoel')
+  )
+    return 'valletta-floriana';
+  if (text.includes('uno') || text.includes('gianpula') || text.includes('clubbing'))
+    return 'mdina-rabat';
+  if (text.includes('spinola') || text.includes('paceville') || text.includes('eden'))
+    return 'st-julians-paceville';
+  if (
+    text.includes('strand') ||
+    text.includes('tigne') ||
+    text.includes('ferries') ||
+    text.includes('salesjan')
+  )
+    return 'sliema-gzira';
 
-  return 'valletta-floriana'; // fallback central
+  return 'valletta-floriana';
+}
+
+function classifyDemandImpact(category: string): 'low' | 'medium' | 'high' {
+  const c = category.toLowerCase();
+  if (
+    c.includes('music') ||
+    c.includes('club') ||
+    c.includes('festival') ||
+    c.includes('concert') ||
+    c.includes('sport') ||
+    c.includes('party')
+  ) {
+    return 'high';
+  }
+  if (
+    c.includes('theatre') ||
+    c.includes('food') ||
+    c.includes('arts') ||
+    c.includes('family') ||
+    c.includes('christmas') ||
+    c.includes('new year')
+  ) {
+    return 'medium';
+  }
+  return 'low';
+}
+
+function parseWhatsOnDate(dateText: string, now: Date): { startIso: string; isEstimated: boolean } {
+  const cleaned = dateText.replace(/\s+/g, ' ').trim();
+  if (!cleaned || /on now|today/i.test(cleaned)) {
+    return { startIso: now.toISOString(), isEstimated: true };
+  }
+  const dmyMatch = cleaned.match(/(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})/);
+  if (dmyMatch) {
+    const dt = parse(dmyMatch[1], 'd MMM yyyy', now);
+    if (!isNaN(dt.getTime())) {
+      return { startIso: dt.toISOString(), isEstimated: false };
+    }
+  }
+  const dmMatch = cleaned.match(/(\d{1,2}\s+[A-Za-z]{3})/);
+  if (dmMatch) {
+    const dt = parse(`${dmMatch[1]} ${now.getFullYear()}`, 'd MMM yyyy', now);
+    if (!isNaN(dt.getTime())) {
+      return { startIso: dt.toISOString(), isEstimated: false };
+    }
+  }
+  return { startIso: now.toISOString(), isEstimated: true };
+}
+
+/**
+ * Parses WhatsOn Malta (whatson.com.mt) `<article class="ev-card">` listings.
+ */
+export function parseWhatsOnHtml(html: string, now: Date = new Date()): MaltaEvent[] {
+  const events: MaltaEvent[] = [];
+  const cardRegex = /<article class="ev-card">([\s\S]*?)<\/article>/gi;
+  let match: RegExpExecArray | null;
+  let count = 0;
+
+  while ((match = cardRegex.exec(html)) !== null && count < 20) {
+    const cardHtml = match[1];
+    const hrefMatch = cardHtml.match(/class="ev-card__link"\s+href="([^"]+)"/i);
+    const catMatch = cardHtml.match(/class="ev-card__cat"[^>]*>([\s\S]*?)<\/span>/i);
+    const titleMatch = cardHtml.match(/<h3 class="ev-card__title">([\s\S]*?)<\/h3>/i);
+    const locMatch = cardHtml.match(
+      /<p class="ev-card__meta">\s*<i class="bi bi-geo-alt"[^>]*><\/i>([\s\S]*?)<\/p>/i
+    );
+    const dateMatch = cardHtml.match(
+      /<p class="ev-card__meta">\s*<i class="bi bi-clock"[^>]*><\/i>([\s\S]*?)<\/p>/i
+    );
+    const badgeDateMatch = cardHtml.match(/class="ev-card__date[^"]*">([\s\S]*?)<\/span>\s*<\/div>/i);
+
+    const title = titleMatch ? decodeHtmlEntities(titleMatch[1].replace(/<[^>]+>/g, '')) : '';
+    if (!title) continue;
+
+    const category = catMatch ? decodeHtmlEntities(catMatch[1].replace(/<[^>]+>/g, '')) : 'Event';
+    if (/online events/i.test(category)) continue; // Online events don't drive taxi demand
+
+    const locality = locMatch
+      ? decodeHtmlEntities(locMatch[1].replace(/<[^>]+>/g, ''))
+      : 'Malta';
+    const rawDate = dateMatch
+      ? decodeHtmlEntities(dateMatch[1].replace(/<[^>]+>/g, ''))
+      : badgeDateMatch
+        ? decodeHtmlEntities(badgeDateMatch[1].replace(/<[^>]+>/g, ''))
+        : 'On now';
+
+    const { startIso, isEstimated } = parseWhatsOnDate(rawDate, now);
+    const href = hrefMatch ? hrefMatch[1].replace(/^\//, '') : '';
+    const sourceUrl = href ? `${WHATSON_URL}${href}` : WHATSON_URL;
+
+    count++;
+    events.push({
+      id: `whatson-${count}-${href || title.slice(0, 16).replace(/\W+/g, '-')}`,
+      title,
+      locality,
+      venue: locality,
+      category,
+      zoneId: mapLocalityToZoneId(`${locality} ${title}`),
+      startDate: startIso,
+      isEstimatedWindow: isEstimated,
+      expectedDemandImpact: classifyDemandImpact(category),
+      sourceUrl,
+    });
+  }
+
+  return events;
 }
 
 export async function fetchMaltaEvents(): Promise<{
@@ -40,59 +181,40 @@ export async function fetchMaltaEvents(): Promise<{
       data: cached.data,
       health: {
         name: 'events',
-        label: 'VisitMalta Events Portal',
+        label: 'WhatsOn Malta Live Events',
         status: 'healthy',
         lastSuccessfulFetch: cached.fetchedAt,
         lastAttemptedFetch: new Date().toISOString(),
-        ageSeconds: cached.fetchedAt ? Math.floor((Date.now() - new Date(cached.fetchedAt).getTime()) / 1000) : 0,
+        ageSeconds: cached.fetchedAt
+          ? Math.floor((Date.now() - new Date(cached.fetchedAt).getTime()) / 1000)
+          : 0,
         latencyMs: 1,
       },
     };
   }
 
+  const now = new Date();
+  const nowIso = now.toISOString();
+
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6000);
+    const timeout = setTimeout(() => controller.abort(), 7000);
 
-    // Official VisitMalta public events calendar feed
-    const response = await fetch('https://www.visitmalta.com/en/events-calendar/', {
+    const response = await fetch(WHATSON_URL, {
       signal: controller.signal,
       headers: {
-        'User-Agent': 'FleetDriverLive/1.0 (Malta Driver Decision Support; +https://github.com)',
-        'Accept': 'text/html,application/json,*/*',
+        'User-Agent': USER_AGENT,
+        Accept: 'text/html,application/xhtml+xml,*/*',
       },
       next: { revalidate: CACHE_TTL_EVENTS_SECONDS },
     }).catch(() => null);
     clearTimeout(timeout);
 
-    const events: MaltaEvent[] = [];
-    const nowIso = new Date().toISOString();
+    let events: MaltaEvent[] = [];
 
     if (response && response.ok) {
       const html = await response.text();
-      // Regular expression extraction from HTML markup for event articles/cards
-      const eventRegex = /<h[234][^>]*class="[^"]*event[^"]*"[^>]*>(.*?)<\/h[234]>[\s\S]*?(?:location|venue|locality)[^>]*>(.*?)<\/(?:span|p|div)>/gi;
-      let match;
-      let count = 0;
-      while ((match = eventRegex.exec(html)) !== null && count < 15) {
-        count++;
-        const title = match[1].replace(/<[^>]+>/g, '').trim();
-        const loc = match[2].replace(/<[^>]+>/g, '').trim();
-        const zoneId = mapLocalityToZoneId(loc + ' ' + title);
-
-        events.push({
-          id: `evt-${count}-${Date.now()}`,
-          title: title || 'Cultural & Community Event',
-          locality: loc || 'Malta',
-          venue: loc || 'Central Venue',
-          category: 'public_event',
-          zoneId,
-          startDate: new Date(Date.now() + (count * 2) * 3600 * 1000).toISOString(),
-          isEstimatedWindow: true,
-          expectedDemandImpact: 'medium',
-          sourceUrl: 'https://www.visitmalta.com/en/events-calendar/',
-        });
-      }
+      events = parseWhatsOnHtml(html, now);
     }
 
     if (events.length === 0) {
@@ -104,31 +226,32 @@ export async function fetchMaltaEvents(): Promise<{
           },
           health: {
             name: 'events',
-            label: 'VisitMalta Events Portal',
+            label: 'WhatsOn Malta Live Events',
             status: 'stale',
             lastSuccessfulFetch: cached.fetchedAt,
             lastAttemptedFetch: nowIso,
-            ageSeconds: cached.fetchedAt ? Math.floor((Date.now() - new Date(cached.fetchedAt).getTime()) / 1000) : 0,
+            ageSeconds: cached.fetchedAt
+              ? Math.floor((Date.now() - new Date(cached.fetchedAt).getTime()) / 1000)
+              : 0,
             isFallback: true,
-            errorSummary: 'VisitMalta public page markup updated or no active listings returned',
+            errorSummary: 'WhatsOn Malta returned 0 parseable events; using stale cache',
           },
         };
       }
 
-      // Explicitly return unavailable when empty, NO fake live data!
       return {
         data: {
           status: 'unavailable',
           events: [],
           fetchedAt: nowIso,
-          source: 'VisitMalta Events (Unavailable)',
+          source: 'WhatsOn Malta (Unavailable)',
         },
         health: {
           name: 'events',
-          label: 'VisitMalta Events Portal',
+          label: 'WhatsOn Malta Live Events',
           status: 'unavailable',
           lastAttemptedFetch: nowIso,
-          errorSummary: 'VisitMalta feed unreachable or returned 0 events',
+          errorSummary: 'WhatsOn Malta feed unreachable or returned 0 events',
         },
       };
     }
@@ -137,7 +260,7 @@ export async function fetchMaltaEvents(): Promise<{
       status: 'live',
       events,
       fetchedAt: nowIso,
-      source: 'VisitMalta Public Events Portal',
+      source: 'WhatsOn Malta Live Events',
     };
 
     serverCache.set(CACHE_KEY, eventsData, CACHE_TTL_EVENTS_SECONDS, STALE_TOLERANCE_SECONDS);
@@ -146,7 +269,7 @@ export async function fetchMaltaEvents(): Promise<{
       data: eventsData,
       health: {
         name: 'events',
-        label: 'VisitMalta Events Portal',
+        label: 'WhatsOn Malta Live Events',
         status: 'healthy',
         lastSuccessfulFetch: nowIso,
         lastAttemptedFetch: nowIso,
@@ -166,11 +289,13 @@ export async function fetchMaltaEvents(): Promise<{
         },
         health: {
           name: 'events',
-          label: 'VisitMalta Events Portal',
+          label: 'WhatsOn Malta Live Events',
           status: 'stale',
           lastSuccessfulFetch: cached.fetchedAt,
-          lastAttemptedFetch: new Date().toISOString(),
-          ageSeconds: cached.fetchedAt ? Math.floor((Date.now() - new Date(cached.fetchedAt).getTime()) / 1000) : 0,
+          lastAttemptedFetch: nowIso,
+          ageSeconds: cached.fetchedAt
+            ? Math.floor((Date.now() - new Date(cached.fetchedAt).getTime()) / 1000)
+            : 0,
           errorSummary: errorMsg,
           isFallback: true,
         },
@@ -181,14 +306,14 @@ export async function fetchMaltaEvents(): Promise<{
       data: {
         status: 'unavailable',
         events: [],
-        fetchedAt: new Date().toISOString(),
-        source: 'VisitMalta Events (Unavailable)',
+        fetchedAt: nowIso,
+        source: 'WhatsOn Malta (Unavailable)',
       },
       health: {
         name: 'events',
-        label: 'VisitMalta Events Portal',
+        label: 'WhatsOn Malta Live Events',
         status: 'unavailable',
-        lastAttemptedFetch: new Date().toISOString(),
+        lastAttemptedFetch: nowIso,
         errorSummary: errorMsg,
       },
     };

@@ -15,6 +15,7 @@ import {
   listInvites,
   revokeInvite,
   verifyAndConsumeInvite,
+  verifyStatelessInviteCode,
 } from '@/lib/auth/invites';
 import { requireOwner, requireSession } from '@/lib/auth/guard';
 
@@ -148,5 +149,37 @@ describe('Email Invites & Owner-Only Guard', () => {
     const revokedDriverCheck = await requireSession(driverReq);
     expect(revokedDriverCheck.ok).toBe(false);
     if (!revokedDriverCheck.ok) expect(revokedDriverCheck.response.status).toBe(401);
+  });
+
+  it('verifies stateless HMAC invites across cold starts when /tmp store is wiped', async () => {
+    const created = await createInvite('coldstart@malta.com', 'https://fleet.example.com');
+    expect(created.invite.id.startsWith('stl_')).toBe(true);
+    expect(verifyStatelessInviteCode('coldstart@malta.com', created.inviteCode)).toBe(true);
+
+    // Wrong email or tampered code fails stateless verification
+    expect(verifyStatelessInviteCode('other@malta.com', created.inviteCode)).toBe(false);
+    expect(verifyStatelessInviteCode('coldstart@malta.com', 'AAAAAAAA-BBBBBBBBBBBB')).toBe(false);
+
+    // Simulate serverless cold start by deleting the local invites.json file
+    await fs.rm(process.env.INVITES_FILE_PATH!, { force: true });
+    expect(await listInvites()).toHaveLength(0);
+
+    // Existing stateless session remains active on a cold-started instance
+    expect(await isInviteActive(created.invite.id)).toBe(true);
+
+    // Driver can still sign in on the cold-started instance using the HMAC-signed code
+    const accepted = await verifyAndConsumeInvite(
+      'ColdStart@Malta.com',
+      created.inviteCode.toLowerCase()
+    );
+    expect(accepted).not.toBeNull();
+    expect(accepted?.id).toBe(created.invite.id);
+    expect(accepted?.email).toBe('coldstart@malta.com');
+    expect(accepted?.status).toBe('accepted');
+
+    // Once revoked in the active store, both login and session check are blocked
+    await revokeInvite(created.invite.id);
+    expect(await isInviteActive(created.invite.id)).toBe(false);
+    expect(await verifyAndConsumeInvite('coldstart@malta.com', created.inviteCode)).toBeNull();
   });
 });
