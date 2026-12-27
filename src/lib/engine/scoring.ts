@@ -7,6 +7,7 @@ import {
   WeatherData,
   TrafficData,
   AirportData,
+  CruiseData,
   EventsData,
   ManualBoltHeatObservation,
   Shift,
@@ -23,6 +24,7 @@ export interface ScoringInputs {
   weather: WeatherData;
   traffic: TrafficData;
   airport: AirportData;
+  cruise?: CruiseData;
   events: EventsData;
   boltHeatObservations: ManualBoltHeatObservation[];
   shifts: Shift[];
@@ -49,12 +51,15 @@ export function scoreAllZones(inputs: ScoringInputs): ZoneOpportunity[] {
 
   const overallPrior = calculateOverallPrior(inputs.shifts);
 
-  // Filter active valid Bolt heat observations (not expired)
+  // Filter active valid Bolt heat observations (not expired), keeping latest per zone
   const activeBoltHeatMap: Partial<Record<ZoneId, ManualBoltHeatObservation>> = {};
   for (const obs of inputs.boltHeatObservations) {
     const obsTime = new Date(obs.timestamp).getTime();
-    if (nowMs - obsTime <= BOLT_HEAT_TTL_MS) {
-      activeBoltHeatMap[obs.zoneId] = obs;
+    if (!isNaN(obsTime) && nowMs - obsTime <= BOLT_HEAT_TTL_MS) {
+      const existing = activeBoltHeatMap[obs.zoneId];
+      if (!existing || obsTime > new Date(existing.timestamp).getTime()) {
+        activeBoltHeatMap[obs.zoneId] = obs;
+      }
     }
   }
 
@@ -168,6 +173,39 @@ export function scoreAllZones(inputs: ScoringInputs): ZoneOpportunity[] {
       }
     }
 
+    // Cruise liner berthing / disembarkation impact (Valletta Waterfront / Floriana / Sliema / Three Cities)
+    if (inputs.cruise && inputs.cruise.status !== 'unavailable' && inputs.cruise.pressureIndex > 0) {
+      const cruisePressure = inputs.cruise.pressureIndex;
+      if (zoneId === 'valletta-floriana') {
+        const cruiseContrib = Math.max(2, Math.round((cruisePressure / 100) * 16));
+        externalContextScore += cruiseContrib;
+        reasons.push({
+          factor: 'cruise',
+          contribution: cruiseContrib,
+          text:
+            inputs.cruise.disembarkingNow > 0
+              ? `${inputs.cruise.disembarkingNow} cruise ship(s) disembarking at Valletta Waterfront`
+              : `${inputs.cruise.shipsInPortNow} cruise ship(s) in Grand Harbour (${inputs.cruise.arrivingNext4Hours} arriving soon)`,
+        });
+      } else if (zoneId === 'sliema-gzira' && cruisePressure >= 25) {
+        const cruiseContrib = Math.max(1, Math.round((cruisePressure / 100) * 8));
+        externalContextScore += cruiseContrib;
+        reasons.push({
+          factor: 'cruise',
+          contribution: cruiseContrib,
+          text: 'Cruise passenger ferry & harbour excursion overflow',
+        });
+      } else if (zoneId === 'three-cities' && cruisePressure >= 35) {
+        const cruiseContrib = Math.max(1, Math.round((cruisePressure / 100) * 6));
+        externalContextScore += cruiseContrib;
+        reasons.push({
+          factor: 'cruise',
+          contribution: cruiseContrib,
+          text: 'Grand Harbour cruise traffic boosting Three Cities rides',
+        });
+      }
+    }
+
     // Events impact
     if (inputs.events.status !== 'unavailable' && inputs.events.events.length > 0) {
       const zoneEvents = inputs.events.events.filter((e) => e.zoneId === zoneId);
@@ -182,7 +220,7 @@ export function scoreAllZones(inputs: ScoringInputs): ZoneOpportunity[] {
         });
       }
     }
-    externalContextScore = Math.min(20, externalContextScore);
+    externalContextScore = Math.min(22, externalContextScore);
 
     // 5. Manual Bolt Heat (0 - 20)
     let manualBoltHeatScore = 0;
@@ -239,6 +277,7 @@ export function scoreAllZones(inputs: ScoringInputs): ZoneOpportunity[] {
     if (inputs.weather.status === 'live') confidenceScore += 15;
     if (inputs.traffic.status === 'live') confidenceScore += 20;
     if (inputs.airport.status === 'live' || inputs.airport.status === 'scheduled') confidenceScore += 15;
+    if (inputs.cruise && (inputs.cruise.status === 'live' || inputs.cruise.status === 'scheduled')) confidenceScore += 10;
     if (inputs.events.status === 'live') confidenceScore += 10;
     if (historyStats.confidence === 'high') confidenceScore += 20;
     else if (historyStats.confidence === 'medium') confidenceScore += 12;

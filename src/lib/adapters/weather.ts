@@ -49,10 +49,32 @@ export async function fetchMaltaWeather(): Promise<{
     const current = json.current || {};
     const hourly = json.hourly || {};
 
-    // Compute next 3 hours total rain
+    // Locate current Malta hour index in hourly.time (fallback to 0 if unavailable)
+    let currentHourIdx = 0;
+    if (Array.isArray(hourly.time)) {
+      const nowMalta = new Date();
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Malta',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        hour12: false,
+      }).formatToParts(nowMalta);
+      const getPart = (type: string) => parts.find((p) => p.type === type)?.value || '00';
+      const targetHourPrefix = `${getPart('year')}-${getPart('month')}-${getPart('day')}T${getPart('hour')}:00`;
+      const foundIdx = hourly.time.findIndex((t: unknown) => String(t).startsWith(targetHourPrefix));
+      if (foundIdx >= 0) {
+        currentHourIdx = foundIdx;
+      }
+    }
+
+    // Compute next 3 hours total rain starting from current Malta hour
     let next3hRain = 0;
-    if (Array.isArray(hourly.rain) && hourly.rain.length >= 3) {
-      next3hRain = hourly.rain.slice(0, 3).reduce((acc: number, val: number) => acc + (val || 0), 0);
+    if (Array.isArray(hourly.rain) && hourly.rain.length > currentHourIdx) {
+      next3hRain = hourly.rain
+        .slice(currentHourIdx, currentHourIdx + 3)
+        .reduce((acc: number, val: number) => acc + (val || 0), 0);
     }
 
     const fetchedAt = new Date().toISOString();
@@ -61,9 +83,11 @@ export async function fetchMaltaWeather(): Promise<{
       temperatureC: typeof current.temperature_2m === 'number' ? current.temperature_2m : null,
       precipitationMm: typeof current.precipitation === 'number' ? current.precipitation : null,
       rainMm: typeof current.rain === 'number' ? current.rain : null,
-      precipitationProbability: Array.isArray(hourly.precipitation_probability) && hourly.precipitation_probability.length > 0
-        ? hourly.precipitation_probability[0]
-        : null,
+      precipitationProbability:
+        Array.isArray(hourly.precipitation_probability) &&
+        hourly.precipitation_probability.length > currentHourIdx
+          ? hourly.precipitation_probability[currentHourIdx]
+          : null,
       weatherCode: typeof current.weather_code === 'number' ? current.weather_code : null,
       windSpeedKmh: typeof current.wind_speed_10m === 'number' ? current.wind_speed_10m : null,
       forecastNext3HoursRainMm: Math.round(next3hRain * 10) / 10,

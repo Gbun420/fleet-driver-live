@@ -34,4 +34,5 @@ export const OSM_ATTRIBUTION = '© OpenStreetMap contributors';
 export const CACHE_TTL_WEATHER_SECONDS = 300;  // 5 minutes
 export const CACHE_TTL_TRAFFIC_SECONDS = 120;  // 2 minutes
 export const CACHE_TTL_AIRPORT_SECONDS = 180;  // 3 minutes
+export const CACHE_TTL_CRUISE_SECONDS = 900;   // 15 minutes
 export const CACHE_TTL_EVENTS_SECONDS = 1800;  // 30 minutes

@@ -83,23 +83,30 @@ export async function fetchMaltaTraffic(): Promise<{
         }
       } else {
         // Parse HTML body if raw public bulletin table is served
-        const html = await response.text();
-        // Check for known route markers or delay notices
+        const htmlLower = (await response.text()).toLowerCase();
         for (const zoneId of ALL_ZONE_IDS) {
           const zone = MALTA_ZONES[zoneId];
-          let matchedCongestion = 30; // default baseline moderate if live connected
+          let matchedIdx = -1;
           for (const alias of zone.aliases) {
-            if (html.toLowerCase().includes(alias.toLowerCase())) {
-              if (html.toLowerCase().includes('heavy traffic') || html.toLowerCase().includes('slow moving')) {
-                matchedCongestion = 75;
-              } else if (html.toLowerCase().includes('gridlock') || html.toLowerCase().includes('closed')) {
-                matchedCongestion = 90;
-              } else if (html.toLowerCase().includes('clear') || html.toLowerCase().includes('normal')) {
-                matchedCongestion = 20;
-              }
+            const idx = htmlLower.indexOf(alias.toLowerCase());
+            if (idx !== -1) {
+              matchedIdx = idx;
               break;
             }
           }
+          if (matchedIdx === -1) continue;
+
+          // Inspect only the local snippet around the matched zone name/alias
+          const snippet = htmlLower.slice(Math.max(0, matchedIdx - 120), matchedIdx + 220);
+          let matchedCongestion = 30;
+          if (snippet.includes('gridlock') || snippet.includes('closed')) {
+            matchedCongestion = 90;
+          } else if (snippet.includes('heavy traffic') || snippet.includes('slow moving')) {
+            matchedCongestion = 75;
+          } else if (snippet.includes('clear') || snippet.includes('normal')) {
+            matchedCongestion = 20;
+          }
+
           zonesData[zoneId] = {
             zoneId,
             congestionPercent: matchedCongestion,

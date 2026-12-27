@@ -155,7 +155,9 @@ export const ShiftPanel: React.FC<ShiftPanelProps> = ({
                 <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
                 €{fareRatePerHour.toFixed(1)}/h
               </p>
-              <span className="text-[10px] text-slate-400">€{(fareRatePerHour * 0.4).toFixed(1)}/h net</span>
+              <span className="text-[10px] text-slate-400">
+                €{(fareRatePerHour * (1 - settings.boltCommissionRate) * settings.fleetSplitRate).toFixed(1)}/h net
+              </span>
             </div>
           </div>
 

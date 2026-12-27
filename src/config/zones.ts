@@ -9,6 +9,10 @@ export const MALTA_ZONES: Record<ZoneId, ZoneDefinition> = {
     radiusKm: 2.2,
     aliases: ['Luqa', 'Malta International Airport', 'MIA', 'Gudja', 'Hal Luqa'],
     adjacentZoneIds: ['marsa', 'paola-south', 'birzebbuga'],
+    hotspots: [
+      { id: 'mia-arrivals', name: 'MIA Arrivals Pick-up Area', lat: 35.8548, lng: 14.4832, kind: 'airport', notes: 'Main terminal arrivals lane (25m exit lag after landing)' },
+      { id: 'skyparks-drop', name: 'SkyParks Business Centre', lat: 35.8569, lng: 14.4865, kind: 'commercial', notes: 'Corporate & airport overflow staging' },
+    ],
     baseDemandPrior: {
       weekdayPriors: {
         // High steady demand, peaks on weekend mornings and late afternoons
@@ -30,6 +34,11 @@ export const MALTA_ZONES: Record<ZoneId, ZoneDefinition> = {
     radiusKm: 1.5,
     aliases: ['Valletta', 'Floriana', 'City Gate', 'Castille', 'Cruise Port', 'Waterfront'],
     adjacentZoneIds: ['msida', 'marsa', 'three-cities'],
+    hotspots: [
+      { id: 'valletta-waterfront', name: 'Valletta Waterfront / Pinto Wharf', lat: 35.8906, lng: 14.5096, kind: 'cruise', notes: 'Primary cruise liner disembarkation pickup' },
+      { id: 'valletta-city-gate', name: 'Valletta City Gate / Triton Fountain', lat: 35.8962, lng: 14.5089, kind: 'transit', notes: 'Main pedestrian exit & bus terminus staging' },
+      { id: 'valletta-castille', name: 'Castille / Upper Barrakka Lift', lat: 35.8954, lng: 14.5117, kind: 'ferry', notes: 'Cruise lift & Three Cities ferry foot traffic' },
+    ],
     baseDemandPrior: {
       weekdayPriors: {
         0: { 0: 6, 4: 4, 8: 12, 12: 18, 16: 20, 20: 18 },
@@ -50,6 +59,10 @@ export const MALTA_ZONES: Record<ZoneId, ZoneDefinition> = {
     radiusKm: 1.8,
     aliases: ['Sliema', 'Gzira', 'The Strand', 'Ferries', 'Tigne Point', 'Manoel Island'],
     adjacentZoneIds: ['st-julians-paceville', 'msida', 'valletta-floriana'],
+    hotspots: [
+      { id: 'sliema-ferries', name: 'Sliema Ferries / The Strand', lat: 35.9108, lng: 14.5045, kind: 'ferry', notes: 'Valletta ferry landing & harbour promenade' },
+      { id: 'tigne-point', name: 'Tigné Point / Plaza', lat: 35.9069, lng: 14.5084, kind: 'commercial', notes: 'Shopping & hotel drop-off/pickup bay' },
+    ],
     baseDemandPrior: {
       weekdayPriors: {
         0: { 0: 14, 4: 6, 8: 13, 12: 19, 16: 21, 20: 19 },
@@ -70,6 +83,10 @@ export const MALTA_ZONES: Record<ZoneId, ZoneDefinition> = {
     radiusKm: 1.6,
     aliases: ["St Julian's", 'San Giljan', 'Paceville', 'Balluta', 'Spinola', 'Portomaso', 'St George Bay'],
     adjacentZoneIds: ['sliema-gzira', 'msida', 'birkirkara'],
+    hotspots: [
+      { id: 'paceville-st-georges', name: "Paceville / St George's Road", lat: 35.9239, lng: 14.4895, kind: 'nightlife', notes: 'Late-night & clubbing peak staging' },
+      { id: 'spinola-portomaso', name: 'Spinola Bay / Portomaso', lat: 35.9195, lng: 14.4918, kind: 'commercial', notes: 'Restaurants, Hilton & Marina pickups' },
+    ],
     baseDemandPrior: {
       weekdayPriors: {
         0: { 0: 22, 4: 18, 8: 8, 12: 14, 16: 18, 20: 22 },
@@ -270,6 +287,9 @@ export const MALTA_ZONES: Record<ZoneId, ZoneDefinition> = {
     radiusKm: 1.8,
     aliases: ['Three Cities', 'Birgu', 'Vittoriosa', 'Senglea', 'Isla', 'Cospicua', 'Bormla', 'Kalkara'],
     adjacentZoneIds: ['valletta-floriana', 'paola-south'],
+    hotspots: [
+      { id: 'birgu-waterfront', name: 'Birgu Waterfront / Marina', lat: 35.8878, lng: 14.5209, kind: 'ferry', notes: 'Valletta ferry & yacht marina pickups' },
+    ],
     baseDemandPrior: {
       weekdayPriors: {
         0: { 0: 7, 4: 4, 8: 11, 12: 17, 16: 18, 20: 16 },

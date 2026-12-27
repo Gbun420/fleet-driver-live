@@ -150,7 +150,22 @@ export async function fetchMaltaAirportData(
     }
 
     const now = new Date();
-    const metrics = calculateAirportPressureIndex(flights, now, passengerExitLagMinutes);
+    const nowMs = now.getTime();
+    // Sort by arrival time ascending and keep recent (-90m) through upcoming (+8h) flights
+    const sortedFlights = flights
+      .filter((f) => {
+        const ts = new Date(f.actualArrival || f.estimatedArrival || f.scheduledArrival).getTime();
+        if (isNaN(ts)) return false;
+        const diffMin = (ts - nowMs) / 60000;
+        return diffMin >= -90 && diffMin <= 480;
+      })
+      .sort((a, b) => {
+        const ta = new Date(a.actualArrival || a.estimatedArrival || a.scheduledArrival).getTime();
+        const tb = new Date(b.actualArrival || b.estimatedArrival || b.scheduledArrival).getTime();
+        return ta - tb;
+      });
+
+    const metrics = calculateAirportPressureIndex(sortedFlights.length > 0 ? sortedFlights : flights, now, passengerExitLagMinutes);
 
     if (flights.length === 0) {
       // If remote official endpoint changed or is temporarily down
@@ -200,7 +215,7 @@ export async function fetchMaltaAirportData(
     const airportData: AirportData = {
       status: isLiveFeed ? 'live' : 'scheduled',
       ...metrics,
-      flights: flights.slice(0, 25), // retain top upcoming flights
+      flights: (sortedFlights.length > 0 ? sortedFlights : flights).slice(0, 25), // retain top upcoming/recent flights
       fetchedAt,
       source: isLiveFeed ? 'Malta Airport (MIA) Live Feed' : 'Malta Airport (MIA) Scheduled Feed',
     };

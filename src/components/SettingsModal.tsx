@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Settings, Download, Upload, FileText, ShieldCheck, Check } from 'lucide-react';
 import { DriverSettings } from '@/types/domain';
 import { exportAllDataJson, importDataJson, exportShiftsCsv, seedSampleShifts, clearAllShifts } from '@/lib/storage/db';
@@ -23,6 +23,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [form, setForm] = useState<DriverSettings>(settings);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    setForm(settings);
+  }, [settings, isOpen]);
 
   if (!isOpen) return null;
 

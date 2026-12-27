@@ -3,7 +3,7 @@ export type ConfidenceLevel = 'low' | 'medium' | 'high';
 export type SourceStatus = 'healthy' | 'stale' | 'unavailable' | 'permission_denied';
 
 export interface SourceHealthItem {
-  name: 'gps' | 'weather' | 'traffic' | 'airport' | 'events' | 'driver_history' | 'bolt_heat';
+  name: 'gps' | 'weather' | 'traffic' | 'airport' | 'cruise' | 'events' | 'driver_history' | 'bolt_heat';
   label: string;
   status: SourceStatus;
   lastSuccessfulFetch?: string; // ISO string
@@ -37,6 +37,15 @@ export type ZoneId =
   | 'marsaskala'
   | 'birzebbuga';
 
+export interface PickupHotspot {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  notes?: string;
+  kind?: 'airport' | 'cruise' | 'ferry' | 'nightlife' | 'transit' | 'commercial';
+}
+
 export interface ZoneDefinition {
   id: ZoneId;
   name: string;
@@ -45,6 +54,7 @@ export interface ZoneDefinition {
   radiusKm: number;
   aliases: string[];
   adjacentZoneIds: ZoneId[];
+  hotspots?: PickupHotspot[];
   baseDemandPrior: {
     // 0-25 baseline demand score by day (0=Sunday to 6=Saturday) and 4-hour slots
     weekdayPriors: Record<number, Record<number, number>>;
@@ -169,8 +179,31 @@ export interface EventsData {
   source: string;
 }
 
+export interface CruiseArrival {
+  id: string;
+  vesselName: string;
+  cruiseLine?: string;
+  berth?: string;
+  arrivalTime: string; // ISO
+  departureTime?: string; // ISO
+  passengerCapacity?: number;
+  status: 'scheduled' | 'berthed' | 'disembarking' | 'departing' | 'departed' | 'cancelled';
+}
+
+export interface CruiseData {
+  status: 'live' | 'scheduled' | 'stale' | 'unavailable';
+  shipsInPortNow: number;
+  disembarkingNow: number;
+  arrivingNext4Hours: number;
+  estimatedPassengersInWindow: number;
+  pressureIndex: number; // 0-100
+  arrivals: CruiseArrival[];
+  fetchedAt: string;
+  source: string;
+}
+
 export interface RecommendationReason {
-  factor: 'baseDemand' | 'history' | 'traffic' | 'weather' | 'airport' | 'events' | 'boltHeat' | 'distance' | 'congestionPenalty';
+  factor: 'baseDemand' | 'history' | 'traffic' | 'weather' | 'airport' | 'cruise' | 'events' | 'boltHeat' | 'distance' | 'congestionPenalty';
   contribution: number; // positive or negative points
   text: string;
 }
