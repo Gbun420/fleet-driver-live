@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { DEFAULT_SETTINGS } from '@/config/constants';
-import { DriverSettings, SessionInfo } from '@/types/domain';
+import { DriverSettings } from '@/types/domain';
+import { SessionInfo } from '@/components/Navbar';
 import { FleetRadarClient } from './FleetRadarClient';
 
 export const metadata: Metadata = {

@@ -85,6 +85,7 @@ export const FleetRadarClient: React.FC<FleetRadarClientProps> = ({
         router.push('/');
         return;
       }
+        setReady(true);
     }
     init();
     return () => {
@@ -130,9 +131,8 @@ export const FleetRadarClient: React.FC<FleetRadarClientProps> = ({
   }, [ready, router, settings.passengerExitLagMinutes]);
 
   useEffect(() => {
-    if (ready) return;
-    setReady(true);
-  }, []);
+    if (ready) fetchRecommendation();
+  }, [ready, fetchRecommendation]);
 
   // Recalculate when the tab returns to the foreground.
   useEffect(() => {
