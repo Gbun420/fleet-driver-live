@@ -46,7 +46,7 @@ it('uses manual position locally and reports denied GPS and expired heat honestl
 it('refreshes every 60s only while visible, resumes immediately, and removes all listeners/timers', () => {
   vi.useFakeTimers();
   try {
-    const doc = new EventTarget() as EventTarget & { visibilityState: string };
+    const doc = new EventTarget() as EventTarget & { visibilityState: DocumentVisibilityState };
     doc.visibilityState = 'visible';
     const refresh = vi.fn();
     const cleanup = installVisibleRefresh(refresh, doc);
