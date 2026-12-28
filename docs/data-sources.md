@@ -1,6 +1,6 @@
 # External Data Sources & Failure Modes
 
-Fleet Driver Live adheres to the strict **No Fake Live Data** rule:
+Ferrugia Bundy Drivers adheres to the strict **No Fake Live Data** rule:
 - Production UI never displays fabricated traffic, weather, flights, or events.
 - If a source fails or changes format, it displays as `Unavailable` or `Stale Cache`.
 - The recommendation engine recalculates with lowered confidence instead of failing.
