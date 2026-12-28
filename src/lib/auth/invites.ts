@@ -147,7 +147,7 @@ async function sendInviteEmailViaResend(
     return { sent: false };
   }
 
-  const from = process.env.RESEND_FROM_EMAIL || 'Fleet Driver Live <onboarding@resend.dev>';
+  const from = process.env.RESEND_FROM_EMAIL || 'Ferrugia Bundy Drivers <onboarding@resend.dev>';
 
   try {
     const controller = new AbortController();
@@ -163,12 +163,12 @@ async function sendInviteEmailViaResend(
       body: JSON.stringify({
         from,
         to: [email],
-        subject: 'Your Fleet Driver Live Access Invite',
+        subject: 'Your Ferrugia Bundy Drivers Access Invite',
         html: `
           <div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0f172a;color:#f8fafc;border-radius:12px;">
-            <h2 style="margin:0 0 12px;color:#38bdf8;">Fleet Driver Live — Malta</h2>
+            <h2 style="margin:0 0 12px;color:#38bdf8;">Ferrugia Bundy Drivers — Malta</h2>
             <p style="margin:0 0 16px;color:#cbd5e1;line-height:1.5;">
-              You have been invited as a driver to Fleet Driver Live. Use the invite code below or click the direct sign-in link:
+              You have been invited as a driver to Ferrugia Bundy Drivers. Use the invite code below or click the direct sign-in link:
             </p>
             <div style="background:#1e293b;border:1px solid #334155;border-radius:8px;padding:14px;text-align:center;margin-bottom:18px;">
               <div style="font-size:12px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.08em;">Invite Code</div>
@@ -179,7 +179,7 @@ async function sendInviteEmailViaResend(
             </a>
           </div>
         `,
-        text: `You have been invited to Fleet Driver Live.\n\nEmail: ${email}\nInvite Code: ${code}\nSign-in Link: ${inviteLink}`,
+        text: `You have been invited to Ferrugia Bundy Drivers.\n\nEmail: ${email}\nInvite Code: ${code}\nSign-in Link: ${inviteLink}`,
       }),
     });
     clearTimeout(timeout);

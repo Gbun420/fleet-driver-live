@@ -9,8 +9,10 @@ import {
   Clock,
   RefreshCw,
   Crown,
+  Compass,
   LogOut,
 } from 'lucide-react';
+import Link from 'next/link';
 import { FatigueStatus } from '@/lib/engine/finance';
 
 export interface SessionInfo {
@@ -63,7 +65,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <h1 className="text-sm md:text-base font-bold tracking-tight text-white truncate">
-                Fleet Driver Live
+                Ferrugia Bundy Drivers
               </h1>
               <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-medium bg-slate-800 text-slate-300 border border-slate-700 hidden xs:inline-block">
                 MALTA
@@ -88,6 +90,20 @@ export const Navbar: React.FC<NavbarProps> = ({
               <Crown className="w-3.5 h-3.5 text-amber-400" />
               <span className="hidden sm:inline">Admin Master</span>
             </button>
+          )}
+          {session?.role === 'owner' && (
+            <Link
+              href="/fleet"
+              title="Ferrugia Fleet Radar — fleet oversight"
+            >
+              <button
+                type="button"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-blue-950/70 hover:bg-blue-900/70 border border-blue-700/70 text-blue-300 text-xs font-semibold transition"
+              >
+                <Compass className="w-3.5 h-3.5 text-blue-400" />
+                <span className="hidden sm:inline">Fleet Radar</span>
+              </button>
+            </Link>
           )}
 
           {/* Fatigue / Work Duration Warning Indicator */}

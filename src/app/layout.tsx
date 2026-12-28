@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Fleet Driver Live — Malta Y-Plate Operations',
+  title: 'Ferrugia Bundy Drivers — Malta Y-Plate Operations',
   description: 'Professional real-time repositioning and earnings decision support for Malta Y-plate passenger transport drivers.',
   manifest: '/manifest.json',
   icons: {

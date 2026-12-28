@@ -80,7 +80,7 @@ function LoginForm() {
         </div>
         <div className="flex items-center justify-center gap-2">
           <h1 className="text-2xl font-extrabold tracking-tight text-white">
-            Fleet Driver Live
+            Ferrugia Bundy Drivers
           </h1>
           <span className="text-[10px] px-2 py-0.5 rounded font-mono font-semibold bg-slate-800 text-blue-300 border border-slate-700">
             MALTA

@@ -1,6 +1,6 @@
 # Recommendation Engine Architecture
 
-This document describes the scoring methodology, factor weighting, confidence estimation, Bayesian shrinkage, and hysteresis stability used in Fleet Driver Live.
+This document describes the scoring methodology, factor weighting, confidence estimation, Bayesian shrinkage, and hysteresis stability used in Ferrugia Bundy Drivers.
 
 ---
 

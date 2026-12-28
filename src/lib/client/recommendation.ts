@@ -53,6 +53,10 @@ function isPlausibleLiveDataSource(value: unknown): value is NonNullable<SharedL
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function isTrafficZonesMap(value: unknown): value is NonNullable<SharedLiveData['traffic']>['zones'] {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function assertValidSharedLiveData(body: unknown): asserts body is SharedFeedResponse {
   const parsed = body as SharedFeedResponse | null;
   if (!parsed || typeof parsed !== 'object' || !parsed.liveData || typeof parsed.liveData !== 'object' || Array.isArray(parsed.liveData)) {
@@ -62,6 +66,11 @@ function assertValidSharedLiveData(body: unknown): asserts body is SharedFeedRes
     if (!isPlausibleLiveDataSource(parsed.liveData[key as keyof SharedLiveData])) {
       throw new Error('Invalid live feed response');
     }
+  }
+
+  const traffic = parsed.liveData.traffic;
+  if (!isTrafficZonesMap(traffic.zones)) {
+    throw new Error('Invalid live feed response');
   }
 }
 
