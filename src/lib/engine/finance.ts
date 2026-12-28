@@ -16,35 +16,55 @@ export interface FinancialBreakdown {
   payoutAfterTaxReserve: number;
 }
 
-/**
- * Calculates complete financial breakdown for a given passenger fare amount
- * according to configured Bolt commission, fleet split, and optional tax reserve.
- */
-export function calculateFinancialBreakdown(
-  passengerFares: number,
-  settings: DriverSettings
-): FinancialBreakdown {
-  const safeFares = Math.max(0, passengerFares);
-  const platformCommission = safeFares * settings.boltCommissionRate;
-  const netAfterPlatform = safeFares - platformCommission;
-  const driverPayout = netAfterPlatform * settings.fleetSplitRate;
-  const fleetShare = netAfterPlatform * (1 - settings.fleetSplitRate);
-  const effectiveShare = (1 - settings.boltCommissionRate) * settings.fleetSplitRate;
+ /** Calculates complete financial breakdown for a given passenger fare amount
+  * according to configured Bolt commission, fleet split, vehicle type, and optional tax reserve.
+  */
+ export function calculateFinancialBreakdown(
+   passengerFares: number,
+   settings: DriverSettings
+ ): FinancialBreakdown {
+   const safeFares = Math.max(0, passengerFares);
+   const platformCommission = safeFares * settings.boltCommissionRate;
+   const netAfterPlatform = safeFares - platformCommission;
 
-  const taxReserveAmount = driverPayout * (Math.max(0, settings.taxReservePercentage) / 100);
-  const payoutAfterTaxReserve = driverPayout - taxReserveAmount;
+   let driverPayout = 0;
+   let fleetShare = 0;
+   let effectiveShare = 0;
 
-  return {
-    passengerFares: Math.round(safeFares * 100) / 100,
-    platformCommission: Math.round(platformCommission * 100) / 100,
-    netAfterPlatform: Math.round(netAfterPlatform * 100) / 100,
-    driverPayout: Math.round(driverPayout * 100) / 100,
-    fleetShare: Math.round(fleetShare * 100) / 100,
-    effectiveSharePercentage: Math.round(effectiveShare * 1000) / 10, // e.g. 40.0%
-    taxReserveAmount: Math.round(taxReserveAmount * 100) / 100,
-    payoutAfterTaxReserve: Math.round(payoutAfterTaxReserve * 100) / 100,
-  };
-}
+   // Apply settlement rates based on vehicle profile
+   if (settings.vehicleProfile === 'electric') {
+     // Electric: 60% driver / 40% fleet after Bolt, no fuel deduction
+     driverPayout = netAfterPlatform * settings.fleetSplitRate;
+     fleetShare = netAfterPlatform * (1 - settings.fleetSplitRate);
+     effectiveShare = (1 - settings.boltCommissionRate) * settings.fleetSplitRate;
+   } else if (settings.vehicleProfile === 'hybrid' || settings.vehicleProfile === 'combustion') {
+     // Hybrid/Combustion: 50% driver after Bolt, 10% fuel deduction of driver share
+     const driverHalf = netAfterPlatform * 0.5;
+     const fuelDeduction = driverHalf * settings.fuelDeductionRate;
+     driverPayout = driverHalf - fuelDeduction;
+     fleetShare = netAfterPlatform * 0.5;
+     effectiveShare = (1 - settings.boltCommissionRate) * 0.5 * (1 - settings.fuelDeductionRate);
+   } else {
+     // default: 50/50 split (backward compatible)
+     driverPayout = netAfterPlatform * settings.fleetSplitRate;
+     fleetShare = netAfterPlatform * (1 - settings.fleetSplitRate);
+     effectiveShare = (1 - settings.boltCommissionRate) * settings.fleetSplitRate;
+   }
+
+   const taxReserveAmount = driverPayout * (Math.max(0, settings.taxReservePercentage) / 100);
+   const payoutAfterTaxReserve = driverPayout - taxReserveAmount;
+
+   return {
+     passengerFares: Math.round(safeFares * 100) / 100,
+     platformCommission: Math.round(platformCommission * 100) / 100,
+     netAfterPlatform: Math.round(netAfterPlatform * 100) / 100,
+     driverPayout: Math.round(driverPayout * 100) / 100,
+     fleetShare: Math.round(fleetShare * 100) / 100,
+     effectiveSharePercentage: Math.round(effectiveShare * 1000) / 10, // e.g. 40.0%
+     taxReserveAmount: Math.round(taxReserveAmount * 100) / 100,
+     payoutAfterTaxReserve: Math.round(payoutAfterTaxReserve * 100) / 100,
+   };
+ }
 
 export interface WeeklyProgress {
   passengerFaresWeek: number;

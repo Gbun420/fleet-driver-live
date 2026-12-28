@@ -1,4 +1,5 @@
 import { parse } from 'date-fns';
+import { fromZonedTime, formatInTimeZone } from 'date-fns-tz';
 import { EventsData, MaltaEvent, ZoneId, SourceHealthItem } from '@/types/domain';
 import { ALL_ZONE_IDS, MALTA_ZONES } from '@/config/zones';
 import { serverCache } from './cache';
@@ -28,7 +29,7 @@ function decodeHtmlEntities(input: string): string {
 /**
  * Maps an event locality/venue string to our standard ZoneId.
  */
-export function mapLocalityToZoneId(localityOrVenue: string): ZoneId {
+export function mapLocalityToZoneId(localityOrVenue: string): ZoneId | null {
   const text = localityOrVenue.toLowerCase();
   for (const zoneId of ALL_ZONE_IDS) {
     const zone = MALTA_ZONES[zoneId];
@@ -60,7 +61,7 @@ export function mapLocalityToZoneId(localityOrVenue: string): ZoneId {
   )
     return 'sliema-gzira';
 
-  return 'valletta-floriana';
+  return null;
 }
 
 function classifyDemandImpact(category: string): 'low' | 'medium' | 'high' {
@@ -88,23 +89,28 @@ function classifyDemandImpact(category: string): 'low' | 'medium' | 'high' {
   return 'low';
 }
 
-function parseWhatsOnDate(dateText: string, now: Date): { startIso: string; isEstimated: boolean } {
+function parseWhatsOnDate(dateText: string, now: Date): { startIso: string; endIso?: string; isEstimated: boolean } {
   const cleaned = dateText.replace(/\s+/g, ' ').trim();
   if (!cleaned || /on now|today/i.test(cleaned)) {
     return { startIso: now.toISOString(), isEstimated: true };
+  }
+  if (/^until\b/i.test(cleaned)) {
+    const end = parseWhatsOnDate(cleaned.replace(/^until\s*/i, ''), now);
+    const localDate = formatInTimeZone(end.startIso, 'Europe/Malta', 'yyyy-MM-dd');
+    return { startIso: now.toISOString(), endIso: fromZonedTime(`${localDate}T23:59:59`, 'Europe/Malta').toISOString(), isEstimated: true };
   }
   const dmyMatch = cleaned.match(/(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})/);
   if (dmyMatch) {
     const dt = parse(dmyMatch[1], 'd MMM yyyy', now);
     if (!isNaN(dt.getTime())) {
-      return { startIso: dt.toISOString(), isEstimated: false };
+      return { startIso: fromZonedTime(dt, 'Europe/Malta').toISOString(), isEstimated: true };
     }
   }
   const dmMatch = cleaned.match(/(\d{1,2}\s+[A-Za-z]{3})/);
   if (dmMatch) {
-    const dt = parse(`${dmMatch[1]} ${now.getFullYear()}`, 'd MMM yyyy', now);
+    const dt = parse(`${dmMatch[1]} ${formatInTimeZone(now, 'Europe/Malta', 'yyyy')}`, 'd MMM yyyy', now);
     if (!isNaN(dt.getTime())) {
-      return { startIso: dt.toISOString(), isEstimated: false };
+      return { startIso: fromZonedTime(dt, 'Europe/Malta').toISOString(), isEstimated: true };
     }
   }
   return { startIso: now.toISOString(), isEstimated: true };
@@ -147,9 +153,11 @@ export function parseWhatsOnHtml(html: string, now: Date = new Date()): MaltaEve
         ? decodeHtmlEntities(badgeDateMatch[1].replace(/<[^>]+>/g, ''))
         : 'On now';
 
-    const { startIso, isEstimated } = parseWhatsOnDate(rawDate, now);
+    const zoneId = mapLocalityToZoneId(locality);
+    if (!zoneId) continue; // Do not invent a zone for unknown venues or Gozo listings.
+    const { startIso, endIso, isEstimated } = parseWhatsOnDate(rawDate, now);
     const href = hrefMatch ? hrefMatch[1].replace(/^\//, '') : '';
-    const sourceUrl = href ? `${WHATSON_URL}${href}` : WHATSON_URL;
+    const sourceUrl = href ? new URL(href, WHATSON_URL).toString() : WHATSON_URL;
 
     count++;
     events.push({
@@ -158,8 +166,9 @@ export function parseWhatsOnHtml(html: string, now: Date = new Date()): MaltaEve
       locality,
       venue: locality,
       category,
-      zoneId: mapLocalityToZoneId(`${locality} ${title}`),
+      zoneId,
       startDate: startIso,
+      endDate: endIso,
       isEstimatedWindow: isEstimated,
       expectedDemandImpact: classifyDemandImpact(category),
       sourceUrl,
@@ -206,7 +215,7 @@ export async function fetchMaltaEvents(): Promise<{
         'User-Agent': USER_AGENT,
         Accept: 'text/html,application/xhtml+xml,*/*',
       },
-      next: { revalidate: CACHE_TTL_EVENTS_SECONDS },
+      cache: 'no-store',
     }).catch(() => null);
     clearTimeout(timeout);
 

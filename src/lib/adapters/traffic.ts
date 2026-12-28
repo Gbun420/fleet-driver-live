@@ -1,10 +1,6 @@
 import { TrafficData, TrafficZoneData, ZoneId, SourceHealthItem } from '@/types/domain';
 import { ALL_ZONE_IDS, MALTA_ZONES } from '@/config/zones';
-import { serverCache } from './cache';
-import { CACHE_TTL_TRAFFIC_SECONDS } from '@/config/constants';
 
-const CACHE_KEY = 'live_traffic_malta';
-const STALE_TOLERANCE_SECONDS = 600; // 10 minutes
 const USER_AGENT =
   'Mozilla/5.0 (compatible; FleetDriverLive/1.0; Malta Driver Decision Support)';
 
@@ -17,7 +13,6 @@ const TRAFFIC_RSS_FEEDS = [
 const TRAFFIC_KEYWORDS =
   /\b(traffic|crash|collision|accident|road\s*closure|closed|diversion|gridlock|jam|congestion|pile-?up|overturned|motorist|car\s*crash)\b/i;
 
-const SEVERE_KEYWORDS = /\b(closed|closure|gridlock|serious|critical|fatal|blocked)\b/i;
 
 /**
  * Normalises raw congestion percentage into status category.
@@ -45,7 +40,6 @@ function stripCdataAndTags(str: string): string {
 
 export interface ParsedTrafficIncident {
   zoneId: ZoneId;
-  congestionPercent: number;
   headline: string;
   reportedAt: string;
 }
@@ -79,17 +73,12 @@ export function parseTrafficRss(
 
     if (!TRAFFIC_KEYWORDS.test(combined)) continue;
 
-    let reportedAt = now.toISOString();
-    if (pubDateMatch) {
-      const pubDate = new Date(stripCdataAndTags(pubDateMatch[1]));
-      if (!isNaN(pubDate.getTime())) {
-        if (nowMs - pubDate.getTime() > maxAgeMs) continue;
-        reportedAt = pubDate.toISOString();
-      }
-    }
+    if (!pubDateMatch) continue;
+    const pubDate = new Date(stripCdataAndTags(pubDateMatch[1]));
+    if (!Number.isFinite(pubDate.getTime()) || pubDate.getTime() > nowMs || nowMs - pubDate.getTime() > maxAgeMs) continue;
+    const reportedAt = pubDate.toISOString();
 
     const combinedLower = combined.toLowerCase();
-    const congestionPercent = SEVERE_KEYWORDS.test(combined) ? 85 : 65;
 
     for (const zoneId of ALL_ZONE_IDS) {
       const zone = MALTA_ZONES[zoneId];
@@ -99,7 +88,6 @@ export function parseTrafficRss(
       if (matched) {
         incidents.push({
           zoneId,
-          congestionPercent,
           headline: title,
           reportedAt,
         });
@@ -115,24 +103,6 @@ export async function fetchMaltaTraffic(): Promise<{
   health: SourceHealthItem;
 }> {
   const startTime = Date.now();
-  const cached = serverCache.get<TrafficData>(CACHE_KEY);
-
-  if (cached.isFresh && cached.data) {
-    return {
-      data: cached.data,
-      health: {
-        name: 'traffic',
-        label: 'Malta Live Traffic Incidents',
-        status: 'healthy',
-        lastSuccessfulFetch: cached.fetchedAt,
-        lastAttemptedFetch: new Date().toISOString(),
-        ageSeconds: cached.fetchedAt
-          ? Math.floor((Date.now() - new Date(cached.fetchedAt).getTime()) / 1000)
-          : 0,
-        latencyMs: 1,
-      },
-    };
-  }
 
   const now = new Date();
   const nowIso = now.toISOString();
@@ -149,7 +119,7 @@ export async function fetchMaltaTraffic(): Promise<{
               'User-Agent': USER_AGENT,
               Accept: 'application/rss+xml, application/xml, text/xml, */*',
             },
-            next: { revalidate: CACHE_TTL_TRAFFIC_SECONDS },
+            cache: 'no-store',
           });
           if (!res.ok) return null;
           const xml = await res.text();
@@ -168,27 +138,6 @@ export async function fetchMaltaTraffic(): Promise<{
     );
 
     if (validFeeds.length === 0) {
-      if (cached.data) {
-        return {
-          data: {
-            ...cached.data,
-            status: 'stale',
-          },
-          health: {
-            name: 'traffic',
-            label: 'Malta Live Traffic Incidents',
-            status: 'stale',
-            lastSuccessfulFetch: cached.fetchedAt,
-            lastAttemptedFetch: nowIso,
-            ageSeconds: cached.fetchedAt
-              ? Math.floor((Date.now() - new Date(cached.fetchedAt).getTime()) / 1000)
-              : 0,
-            isFallback: true,
-            errorSummary: 'All Malta live traffic incident feeds temporarily unreachable',
-          },
-        };
-      }
-
       return {
         data: {
           status: 'unavailable',
@@ -206,49 +155,23 @@ export async function fetchMaltaTraffic(): Promise<{
       };
     }
 
-    const zonesData = {} as Record<ZoneId, TrafficZoneData>;
-    for (const feed of validFeeds) {
-      for (const inc of feed.incidents) {
-        const existing = zonesData[inc.zoneId];
-        if (!existing || inc.congestionPercent > existing.congestionPercent) {
-          zonesData[inc.zoneId] = {
-            zoneId: inc.zoneId,
-            congestionPercent: inc.congestionPercent,
-            status: classifyTrafficCongestion(inc.congestionPercent),
-            reportedAt: inc.reportedAt,
-            incidentNotes: inc.headline,
-          };
-        }
-      }
-    }
-
-    for (const zoneId of ALL_ZONE_IDS) {
-      if (!zonesData[zoneId]) {
-        zonesData[zoneId] = {
-          zoneId,
-          congestionPercent: 20,
-          status: 'free',
-          reportedAt: nowIso,
-        };
-      }
-    }
-
+    // RSS reports incidents, not speeds or congestion percentages. The current
+    // domain cannot represent advisory-only evidence: fail closed until a
+    // measured traffic provider is configured, rather than inventing 20/65/85%.
     const trafficData: TrafficData = {
-      status: 'live',
-      zones: zonesData,
+      status: 'unavailable',
+      zones: {} as Record<ZoneId, TrafficZoneData>,
       fetchedAt: nowIso,
-      source: 'Malta Live Traffic Incidents (Times of Malta / MaltaToday / Newsbook)',
+      source: 'Malta news RSS advisories (no measured traffic data)',
     };
-
-    serverCache.set(CACHE_KEY, trafficData, CACHE_TTL_TRAFFIC_SECONDS, STALE_TOLERANCE_SECONDS);
 
     return {
       data: trafficData,
       health: {
         name: 'traffic',
-        label: 'Malta Live Traffic Incidents',
-        status: 'healthy',
-        lastSuccessfulFetch: nowIso,
+        label: 'Malta Traffic Measurements',
+        status: 'unavailable',
+        errorSummary: 'News RSS is reachable but provides no measured congestion or road speeds',
         lastAttemptedFetch: nowIso,
         ageSeconds: 0,
         latencyMs: Date.now() - startTime,
@@ -258,26 +181,6 @@ export async function fetchMaltaTraffic(): Promise<{
     const errorMsg = error instanceof Error ? error.message : 'Traffic parser error';
     console.warn('[Traffic Adapter] Failure:', errorMsg);
 
-    if (cached.data) {
-      return {
-        data: {
-          ...cached.data,
-          status: 'stale',
-        },
-        health: {
-          name: 'traffic',
-          label: 'Malta Live Traffic Incidents',
-          status: 'stale',
-          lastSuccessfulFetch: cached.fetchedAt,
-          lastAttemptedFetch: nowIso,
-          ageSeconds: cached.fetchedAt
-            ? Math.floor((Date.now() - new Date(cached.fetchedAt).getTime()) / 1000)
-            : 0,
-          errorSummary: errorMsg,
-          isFallback: true,
-        },
-      };
-    }
 
     return {
       data: {

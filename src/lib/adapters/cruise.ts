@@ -122,12 +122,11 @@ export function parseVcpScheduleHtml(
   let idx = 0;
 
   while ((match = rowRegex.exec(html)) !== null) {
-    const rowHtml = match[1];
+    const rowHtml = match[1].replace(/<div[^>]*mobile-schedule-title[^>]*>[\s\S]*?<\/div>/gi, '');
     const etaMatch = rowHtml.match(/<div class="eta">([\s\S]*?)<\/div>\s*<div class="etd">/i);
     const etdMatch = rowHtml.match(/<div class="etd">([\s\S]*?)<\/div>\s*<div class="shipname">/i);
     const shipMatch = rowHtml.match(/<div class="shipname">([\s\S]*?)<\/div>/i);
     const lineMatch = rowHtml.match(/<div class="cruiseline">([\s\S]*?)<\/div>/i);
-    const callTypeMatch = rowHtml.match(/<div class="call-type">([\s\S]*?)<\/div>/i);
 
     if (!etaMatch || !shipMatch) continue;
 
@@ -143,25 +142,15 @@ export function parseVcpScheduleHtml(
 
     const etdDate = etdMatch ? parseVcpDateTime(stripMobileTitleAndTags(etdMatch[1])) : null;
     const cruiseLine = lineMatch ? stripMobileTitleAndTags(lineMatch[1]) : undefined;
-    const callType = callTypeMatch ? stripMobileTitleAndTags(callTypeMatch[1]) : '';
 
-    let status: CruiseArrival['status'] = 'scheduled';
-    if (etdDate && referenceNow.getTime() > etdDate.getTime()) {
-      status = 'departed';
-    } else if (diffHours <= 0 && diffHours >= -2) {
-      status = 'disembarking';
-    } else if (diffHours < 0) {
-      status = 'berthed';
-    }
+    // ETA/ETD are a timetable, not confirmation of berthing or departure.
+    const status: CruiseArrival['status'] = 'scheduled';
 
     idx++;
     arrivals.push({
       id: `vcp-${idx}-${etaDate.getTime()}`,
       vesselName,
       cruiseLine: cruiseLine || undefined,
-      berth: callType
-        ? `Valletta Waterfront / Pinto Wharf (${callType})`
-        : 'Valletta Waterfront / Pinto Wharf',
       arrivalTime: etaDate.toISOString(),
       departureTime: etdDate ? etdDate.toISOString() : undefined,
       status,
@@ -209,7 +198,7 @@ export async function fetchVallettaCruiseData(): Promise<{
         Accept: 'text/html, */*',
         Referer: 'https://vallettacruiseport.com/schedule/',
       },
-      next: { revalidate: CACHE_TTL_CRUISE_SECONDS },
+      cache: 'no-store',
     }).catch(() => null);
     clearTimeout(timeout);
 
@@ -270,11 +259,11 @@ export async function fetchVallettaCruiseData(): Promise<{
     arrivals.sort((a, b) => new Date(a.arrivalTime).getTime() - new Date(b.arrivalTime).getTime());
     const metrics = calculateCruisePressureIndex(arrivals, now);
     const cruiseData: CruiseData = {
-      status: 'live',
+      status: 'scheduled',
       ...metrics,
       arrivals: arrivals.slice(0, 20),
       fetchedAt: nowIso,
-      source: 'Valletta Cruise Port Live Schedule',
+      source: 'Valletta Cruise Port Schedule (estimated port activity and passenger demand)',
     };
 
     serverCache.set(CACHE_KEY, cruiseData, CACHE_TTL_CRUISE_SECONDS, STALE_TOLERANCE_SECONDS);

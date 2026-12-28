@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, Settings, Download, Upload, FileText, ShieldCheck, Check } from 'lucide-react';
 import { DriverSettings } from '@/types/domain';
+import { calculateFinancialBreakdown } from '@/lib/engine/finance';
 import { exportAllDataJson, importDataJson, exportShiftsCsv, seedSampleShifts, clearAllShifts } from '@/lib/storage/db';
 
 interface SettingsModalProps {
@@ -28,8 +29,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setForm(settings);
   }, [settings, isOpen]);
 
-  if (!isOpen) return null;
-
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
@@ -37,6 +36,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       await onSaveSettings(form);
       setStatusMessage('Settings updated successfully');
       setTimeout(() => setStatusMessage(null), 3000);
+    } catch {
+      setStatusMessage('Settings could not be saved. Check browser storage and try again.');
     } finally {
       setIsSaving(false);
     }
@@ -81,10 +82,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     reader.readAsText(file);
   };
 
+  const calculateEffectiveShare = (form: DriverSettings) => {
+    return calculateFinancialBreakdown(100, form).effectiveSharePercentage;
+  };
+
+  if (!isOpen) return null;
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div role="dialog" aria-modal="true" aria-label="Application and financial settings" className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-[#111a2e] border border-slate-700 rounded-xl max-w-2xl w-full p-5 shadow-2xl relative max-h-[90vh] overflow-y-auto">
         <button
+          aria-label="Close settings"
           onClick={onClose}
           className="absolute top-4 right-4 text-slate-400 hover:text-white p-1 rounded transition"
         >
@@ -125,7 +133,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   type="number"
                   step="0.01"
                   min="0"
-                  max="0.5"
+                  max="50"
                   value={form.boltCommissionRate * 100}
                   onChange={(e) =>
                     setForm({ ...form, boltCommissionRate: parseFloat(e.target.value) / 100 })
@@ -134,7 +142,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
                 <span className="text-[10px] text-slate-500">Default: 20%</span>
               </div>
-
               <div>
                 <label className="block text-slate-400 mb-1">
                   Fleet Driver Split After Bolt (%)
@@ -143,16 +150,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   type="number"
                   step="0.01"
                   min="0"
-                  max="1"
+                  max="100"
                   value={form.fleetSplitRate * 100}
                   onChange={(e) =>
                     setForm({ ...form, fleetSplitRate: parseFloat(e.target.value) / 100 })
                   }
                   className="w-full bg-slate-950 border border-slate-700 rounded p-2 text-white font-mono"
                 />
-                <span className="text-[10px] text-slate-500">Default: 50% driver / 50% fleet</span>
+                <span className="text-[10px] text-slate-500">
+                  Default: 50% driver / 50% fleet (electric: 60/40)
+                </span>
               </div>
-
               <div>
                 <label className="block text-slate-400 mb-1">
                   Weekly Passenger Fare Target (€)
@@ -169,7 +177,79 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
                 <span className="text-[10px] text-slate-500">Default: €1,900/week</span>
               </div>
+            </div>
+          </div>
 
+          {/* Vehicle Profile Selection */}
+          <div className="p-3.5 rounded-lg bg-slate-900/40 border border-slate-800">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-3">
+              Vehicle Profile
+            </h4>
+            <p className="text-xs text-slate-400 mb-3">
+              Select your vehicle type to apply the correct settlement rates.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                value="electric"
+                onClick={() => setForm({ ...form, vehicleProfile: 'electric', fleetSplitRate: 0.6, fuelDeductionRate: 0 })}
+                className="px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 flex items-center gap-1.5 transition electric"
+                style={{ background: form.vehicleProfile === 'electric' ? 'rgba(34, 197, 94, 0.2)' : 'transparent' }}
+              >
+                <span>Electric</span>
+                <span className="text-[10px]">60% driver / 40% fleet</span>
+              </button>
+              <button
+                type="button"
+                value="hybrid"
+                onClick={(e) =>
+                  setForm({ ...form, vehicleProfile: 'hybrid', fleetSplitRate: 0.5, fuelDeductionRate: 0.1 })
+                }
+                className="px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 flex items-center gap-1.5 transition hybrid"
+                style={{ background: form.vehicleProfile === 'hybrid' ? 'rgba(236, 72, 153, 0.2)' : 'transparent' }}
+              >
+                <span>Hybrid</span>
+                <span className="text-[10px]">50% driver / 10% fuel ded.</span>
+              </button>
+              <button
+                type="button"
+                value="combustion"
+                onClick={(e) =>
+                  setForm({ ...form, vehicleProfile: 'combustion', fleetSplitRate: 0.5, fuelDeductionRate: 0.1 })
+                }
+                className="px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 flex items-center gap-1.5 transition combustion"
+                style={{ background: form.vehicleProfile === 'combustion' ? 'rgba(236, 72, 153, 0.2)' : 'transparent' }}
+              >
+                <span>Combustion</span>
+                <span className="text-[10px]">50% driver / 10% fuel ded.</span>
+              </button>
+              <button
+                type="button"
+                value="default"
+                onClick={(e) =>
+                  setForm({ ...form, vehicleProfile: 'default', fleetSplitRate: 0.5, fuelDeductionRate: 0 })
+                }
+                className="px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 flex items-center gap-1.5 transition default"
+                style={{ background: form.vehicleProfile === 'default' ? 'rgba(100, 116, 139, 0.2)' : 'transparent' }}
+              >
+                <span>Default</span>
+                <span className="text-[10px]">50% driver</span>
+              </button>
+            </div>
+            <p className="text-xs text-slate-400 mt-2">
+              Electric: 60% driver / 40% fleet, no fuel deduction
+            </p>
+            <p className="text-xs text-slate-400 mt-1">
+              Hybrid/Combustion: 50% driver, 10% fuel deduction of driver share
+            </p>
+          </div>
+
+          {/* Financial Assumptions (continued) */}
+          <div className="p-3.5 rounded-lg bg-slate-900/40 border border-slate-800">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-3">
+              Fare Targets &amp; Reserves
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="block text-slate-400 mb-1">
                   Personal Tax / NI Reserve (%)
@@ -188,14 +268,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span className="text-[10px] text-slate-500">Optional user reserve (not statutory tax owed)</span>
               </div>
             </div>
-
-            {/* Effective Share Highlight */}
-            <div className="mt-3 pt-2.5 border-t border-slate-800 text-xs text-slate-300 flex items-center justify-between font-mono">
-              <span>Effective Driver Share:</span>
-              <span className="text-emerald-400 font-bold">
-                {((1 - form.boltCommissionRate) * form.fleetSplitRate * 100).toFixed(1)}% of passenger fares
-              </span>
-            </div>
           </div>
 
           {/* Operational Engine Tuning */}
@@ -211,7 +283,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <select
                   value={form.preferredNavigation}
                   onChange={(e) =>
-                    setForm({ ...form, preferredNavigation: e.target.value as DriverSettings['preferredNavigation'] })
+                    setForm({
+                      ...form,
+                      preferredNavigation:
+                        e.target.value as DriverSettings['preferredNavigation'],
+                    })
                   }
                   className="w-full bg-slate-950 border border-slate-700 rounded p-2 text-white"
                 >
@@ -220,7 +296,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <option value="waze">Waze</option>
                 </select>
               </div>
-
               <div>
                 <label className="block text-slate-400 mb-1">
                   Hysteresis Stability Threshold (pts)
@@ -231,13 +306,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   max="15"
                   value={form.hysteresisThresholdPoints}
                   onChange={(e) =>
-                    setForm({ ...form, hysteresisThresholdPoints: parseInt(e.target.value, 10) })
+                    setForm({
+                      ...form,
+                      hysteresisThresholdPoints: parseInt(e.target.value, 10),
+                    })
                   }
                   className="w-full bg-slate-950 border border-slate-700 rounded p-2 text-white font-mono"
                 />
-                <span className="text-[10px] text-slate-500">Points challenger must exceed to switch top recommendation</span>
+                <span className="text-[10px] text-slate-500">
+                  Points challenger must exceed to switch top recommendation
+                </span>
               </div>
-
               <div>
                 <label className="block text-slate-400 mb-1">
                   Airport Passenger Exit Lag (minutes)
@@ -248,13 +327,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   max="60"
                   value={form.passengerExitLagMinutes}
                   onChange={(e) =>
-                    setForm({ ...form, passengerExitLagMinutes: parseInt(e.target.value, 10) })
+                    setForm({
+                      ...form,
+                      passengerExitLagMinutes: parseInt(e.target.value, 10),
+                    })
                   }
                   className="w-full bg-slate-950 border border-slate-700 rounded p-2 text-white font-mono"
                 />
-                <span className="text-[10px] text-slate-500">Expected time for passengers to reach taxi pickup curb</span>
+                <span className="text-[10px] text-slate-500">
+                  Expected time for passengers to reach taxi pickup curb
+                </span>
               </div>
             </div>
+          </div>
+
+          {/* Effective Share Highlight */}
+          <div className="mt-3 pt-2.5 border-t border-slate-800 text-xs text-slate-300 flex items-center justify-between font-mono">
+            <span>Effective Driver Share:</span>
+            <span className="text-emerald-400 font-bold">
+              {calculateEffectiveShare(form)}% of passenger fares
+            </span>
           </div>
 
           {/* Backup & Export Section */}
@@ -270,7 +362,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 <Download className="w-3.5 h-3.5" /> Export JSON Backup
               </button>
-
               <button
                 type="button"
                 onClick={handleExportCsv}
@@ -278,8 +369,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 <FileText className="w-3.5 h-3.5" /> Export Shifts CSV
               </button>
-
-              <label className="px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 flex items-center gap-1.5 cursor-pointer transition">
+              <label
+                className="px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 flex items-center gap-1.5 cursor-pointer transition"
+              >
                 <Upload className="w-3.5 h-3.5" /> Import JSON Backup
                 <input
                   type="file"
@@ -288,7 +380,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="hidden"
                 />
               </label>
-
               <button
                 type="button"
                 onClick={async () => {
@@ -300,7 +391,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 Load Sample Shift History
               </button>
-
               <button
                 type="button"
                 onClick={async () => {

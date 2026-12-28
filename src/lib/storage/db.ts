@@ -40,7 +40,6 @@ export function getDatabase(): Promise<IDBPDatabase<FleetDriverDB>> {
   if (typeof window === 'undefined') {
     return Promise.reject(new Error('IndexedDB is only accessible in browser client environment'));
   }
-
   if (!dbPromise) {
     dbPromise = openDB<FleetDriverDB>(DB_NAME, DB_VERSION, {
       upgrade(db) {
@@ -65,7 +64,6 @@ export function getDatabase(): Promise<IDBPDatabase<FleetDriverDB>> {
       },
     });
   }
-
   return dbPromise;
 }
 
@@ -74,7 +72,7 @@ export async function getAllShifts(): Promise<Shift[]> {
   try {
     const db = await getDatabase();
     const shifts = await db.getAllFromIndex('shifts', 'by-start');
-    return shifts.reverse(); // most recent first
+    return shifts.reverse();
   } catch (err) {
     console.error('[DB] getAllShifts failed:', err);
     return [];
@@ -146,12 +144,40 @@ export async function getDriverSettings(): Promise<DriverSettings> {
 }
 
 export async function saveDriverSettings(settings: DriverSettings): Promise<void> {
-  try {
-    const db = await getDatabase();
-    await db.put('settings', settings, 'driver_settings');
-  } catch (err) {
-    console.error('[DB] saveDriverSettings error:', err);
+  const db = await getDatabase();
+  await db.put('settings', settings, 'driver_settings');
+}
+
+// Earnings calculation based on vehicle profile
+function calculateEarnings(
+  passengerFares: number,
+  vehicleProfile: string,
+  boltCommissionRate: number,
+  fleetSplitRate: number,
+  fuelDeductionRate: number
+) {
+  const commission = Math.round(passengerFares * boltCommissionRate * 100) / 100;
+  const postCommission = Math.round(passengerFares * (1 - boltCommissionRate) * 100) / 100;
+
+  let fleetShare = 0;
+  let fuelDeduction = 0;
+  let driverEarnings = 0;
+
+  if (vehicleProfile === 'electric') {
+    fleetShare = Math.round(postCommission * (1 - fleetSplitRate) * 100) / 100;
+    driverEarnings = Math.round(postCommission * fleetSplitRate * 100) / 100;
+  } else if (vehicleProfile === 'hybrid' || vehicleProfile === 'combustion') {
+    const driverHalf = Math.round(postCommission * 0.5 * 100) / 100;
+    fuelDeduction = Math.round(driverHalf * fuelDeductionRate * 100) / 100;
+    fleetShare = Math.round(postCommission * 0.5 * 100) / 100;
+    driverEarnings = Math.round((postCommission * 0.5 - fuelDeduction) * 100) / 100;
+  } else {
+    // default: 50/50 split
+    fleetShare = Math.round(postCommission * (1 - fleetSplitRate) * 100) / 100;
+    driverEarnings = Math.round(postCommission * fleetSplitRate * 100) / 100;
   }
+
+  return { commission, postCommission, fleetShare, fuelDeduction, driverEarnings };
 }
 
 // Data Export & Import
@@ -183,6 +209,9 @@ export async function importDataJson(jsonString: string): Promise<boolean> {
       throw new Error('Invalid backup file structure: missing shifts array');
     }
 
+    // Merge parsed settings with defaults to preserve backward compatibility
+    const mergedSettings = { ...DEFAULT_SETTINGS, ...parsed.data.settings };
+
     const db = await getDatabase();
     const tx = db.transaction(['shifts', 'trips', 'settings', 'bolt_heat'], 'readwrite');
 
@@ -197,7 +226,7 @@ export async function importDataJson(jsonString: string): Promise<boolean> {
       }
     }
     if (parsed.data.settings) {
-      await tx.objectStore('settings').put(parsed.data.settings, 'driver_settings');
+      await tx.objectStore('settings').put(mergedSettings, 'driver_settings');
     }
     if (Array.isArray(parsed.data.boltHeat)) {
       for (const heat of parsed.data.boltHeat) {
@@ -215,13 +244,18 @@ export async function importDataJson(jsonString: string): Promise<boolean> {
 
 export async function exportShiftsCsv(): Promise<string> {
   const shifts = await getAllShifts();
+  const form = await getDriverSettings();
   const headers = [
     'ID',
     'Start Time',
     'End Time',
     'Duration (min)',
     'Passenger Fares (€)',
+    'Bolt Commission (€)',
+    'Fleet Share (€)',
+    'Fuel Deduction (€)',
     'Tips (€)',
+    'Driver Earnings (€)',
     'Trips Count',
     'Primary Zone',
     'Fares Per Hour (€/h)',
@@ -230,14 +264,27 @@ export async function exportShiftsCsv(): Promise<string> {
 
   const rows = shifts.map((s) => {
     const hours = s.onlineDurationMinutes > 0 ? s.onlineDurationMinutes / 60 : 0;
+    const { commission, postCommission, fleetShare, fuelDeduction, driverEarnings } = calculateEarnings(
+      s.passengerFares,
+      form.vehicleProfile,
+      form.boltCommissionRate,
+      form.fleetSplitRate,
+      form.fuelDeductionRate
+    );
+
     const rate = hours > 0 ? (s.passengerFares / hours).toFixed(2) : '0.00';
+
     return [
       `"${s.id}"`,
       `"${s.startTime}"`,
       `"${s.endTime || ''}"`,
       s.onlineDurationMinutes,
       s.passengerFares.toFixed(2),
+      commission.toFixed(2),
+      fleetShare.toFixed(2),
+      fuelDeduction.toFixed(2),
       s.tips.toFixed(2),
+      driverEarnings.toFixed(2),
       s.tripsCount,
       `"${s.primaryZoneId}"`,
       rate,
@@ -345,4 +392,3 @@ export async function clearAllShifts(): Promise<void> {
   const db = await getDatabase();
   await db.clear('shifts');
 }
-

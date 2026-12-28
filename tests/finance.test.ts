@@ -8,6 +8,13 @@ import { DEFAULT_SETTINGS } from '@/config/constants';
 import { Shift } from '@/types/domain';
 
 describe('Financial Engine & Business Model', () => {
+  it('includes hybrid fuel deductions in the effective payout percentage', () => {
+    const breakdown = calculateFinancialBreakdown(100, {
+      ...DEFAULT_SETTINGS, vehicleProfile: 'hybrid', fuelDeductionRate: 0.1,
+    });
+    expect(breakdown.driverPayout).toBe(36);
+    expect(breakdown.effectiveSharePercentage).toBe(36);
+  });
   it('calculates default Bolt 20% and 50/50 fleet split accurately (40% effective share)', () => {
     const breakdown = calculateFinancialBreakdown(100, DEFAULT_SETTINGS);
     expect(breakdown.passengerFares).toBe(100);

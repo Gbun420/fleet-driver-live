@@ -88,6 +88,7 @@ export function parseMiaArrivalsHtml(html: string): FlightArrival[] {
           estimatedArrival = parseTimeOnDate(datePrefix, extractedTime);
         }
       } else if (
+        statusLower.includes('now at') ||
         statusLower.includes('est') ||
         statusLower.includes('expect') ||
         statusLower.includes('airborne') ||
@@ -99,6 +100,16 @@ export function parseMiaArrivalsHtml(html: string): FlightArrival[] {
         }
       }
 
+      // A time-only status belongs to the nearest day around scheduled arrival.
+      const alignDay = (iso: string | undefined) => {
+        if (!iso) return undefined;
+        const diff = new Date(iso).getTime() - new Date(scheduledArrival).getTime();
+        if (diff < -12 * 3600000) return new Date(new Date(iso).getTime() + 86400000).toISOString();
+        if (diff > 12 * 3600000) return new Date(new Date(iso).getTime() - 86400000).toISOString();
+        return iso;
+      };
+      actualArrival = alignDay(actualArrival);
+      estimatedArrival = alignDay(estimatedArrival);
       const effectiveIso = actualArrival || estimatedArrival;
       let delayMinutes: number | undefined;
       if (effectiveIso) {
@@ -130,61 +141,6 @@ export function parseMiaArrivalsHtml(html: string): FlightArrival[] {
   }
 
   return flights;
-}
-
-/**
- * Fallback live signal from OpenSky Network ADS-B states over Malta (LMML).
- */
-async function fetchOpenSkyMaltaFallback(now: Date): Promise<FlightArrival[]> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
-  try {
-    const res = await fetch(
-      'https://opensky-network.org/api/states/all?lamin=35.75&lomin=14.15&lamax=36.12&lomax=14.62',
-      {
-        signal: controller.signal,
-        headers: {
-          'User-Agent': USER_AGENT,
-          Accept: 'application/json',
-        },
-        next: { revalidate: CACHE_TTL_AIRPORT_SECONDS },
-      }
-    );
-    if (!res.ok) return [];
-    const json = (await res.json()) as { states?: unknown[][] };
-    if (!Array.isArray(json?.states)) return [];
-
-    const nowIso = now.toISOString();
-    const flights: FlightArrival[] = [];
-    for (const st of json.states) {
-      if (!Array.isArray(st) || st.length < 12) continue;
-      const callsign = String(st[1] || st[0] || '').trim();
-      const country = String(st[2] || 'Unknown').trim();
-      const baroAlt = typeof st[7] === 'number' ? st[7] : null;
-      const onGround = Boolean(st[8]);
-      const verticalRate = typeof st[11] === 'number' ? st[11] : 0;
-
-      // Only include aircraft on ground at LMML or descending below 3500m
-      if (!onGround && (baroAlt === null || baroAlt > 3500 || verticalRate > 1.5)) {
-        continue;
-      }
-      if (!callsign) continue;
-
-      flights.push({
-        flightNumber: callsign,
-        origin: `${country} (ADS-B)`,
-        scheduledArrival: nowIso,
-        actualArrival: onGround ? nowIso : undefined,
-        estimatedArrival: onGround ? undefined : new Date(now.getTime() + 10 * 60000).toISOString(),
-        status: onGround ? 'landed' : 'active',
-      });
-    }
-    return flights;
-  } catch {
-    return [];
-  } finally {
-    clearTimeout(timeout);
-  }
 }
 
 /**
@@ -282,25 +238,21 @@ export async function fetchMaltaAirportData(
         'User-Agent': USER_AGENT,
         Accept: 'text/html,application/xhtml+xml,*/*',
       },
-      next: { revalidate: CACHE_TTL_AIRPORT_SECONDS },
+      cache: 'no-store',
     }).catch(() => null);
     clearTimeout(timeout);
 
     let flights: FlightArrival[] = [];
-    let sourceLabel = 'Malta Airport (MIA) Live Feed';
+    const sourceLabel = 'Malta Airport (MIA) Live Feed';
 
     if (response && response.ok) {
       const html = await response.text();
       flights = parseMiaArrivalsHtml(html);
     }
 
-    if (flights.length === 0) {
-      const openSkyFlights = await fetchOpenSkyMaltaFallback(now);
-      if (openSkyFlights.length > 0) {
-        flights = openSkyFlights;
-        sourceLabel = 'OpenSky Network LMML Live ADS-B';
-      }
-    }
+    // A parseable but entirely historical board is not a fresh arrival feed.
+    const newestArrivalMs = Math.max(...flights.map((flight) => new Date(flight.actualArrival || flight.estimatedArrival || flight.scheduledArrival).getTime()));
+    if (flights.length > 0 && newestArrivalMs < now.getTime() - 90 * 60000) flights = [];
 
     if (flights.length === 0) {
       if (cached.data) {

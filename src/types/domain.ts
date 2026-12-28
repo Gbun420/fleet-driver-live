@@ -98,13 +98,24 @@ export interface Trip {
 }
 
 export interface DriverSettings {
+  vehicleProfile: 'electric' | 'hybrid' | 'combustion' | 'default';
+  // Estimated Bolt platform commission rate (default 20%, may differ from actual invoice charges)
   boltCommissionRate: number;      // e.g. 0.20 (20%)
+  // Driver share of post-commission fares, adjusted by vehicle type
   fleetSplitRate: number;          // e.g. 0.50 (50% driver / 50% fleet after Bolt)
+  // Fuel deduction rate applied to driver's share (0 for electric, 0.10 for hybrid/combustion)
+  fuelDeductionRate: number;       // e.g. 0.00 or 0.10 (10%)
+  // Displayed weekly passenger fare target (€)
   weeklyPassengerFareTarget: number; // e.g. 1900 (€)
+  // Monthly driver payout goal (€)
   monthlyDriverPayoutGoal: number;   // e.g. 3000 (€)
+  // Personal tax / NI reserve percentage
   taxReservePercentage: number;     // e.g. 15 (%)
-  hysteresisThresholdPoints: number;// e.g. 6 (points required to switch recommended zone)
+  // Hysteresis stability threshold (pts required to switch recommended zone)
+  hysteresisThresholdPoints: number;// e.g. 6 (points required to switch top recommendation)
+  // Airport passenger exit lag (minutes)
   passengerExitLagMinutes: number;  // e.g. 25 minutes
+  // Preferred navigation app
   preferredNavigation: 'google' | 'apple' | 'waze';
 }
 

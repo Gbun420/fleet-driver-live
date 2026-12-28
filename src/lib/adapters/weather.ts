@@ -1,3 +1,4 @@
+import { fromZonedTime } from 'date-fns-tz';
 import { WeatherData, SourceHealthItem } from '@/types/domain';
 import { serverCache } from './cache';
 import { CACHE_TTL_WEATHER_SECONDS } from '@/config/constants';
@@ -29,7 +30,7 @@ export async function fetchMaltaWeather(): Promise<{
 
   try {
     // Open-Meteo free API for Malta coordinates
-    const url = 'https://api.open-meteo.com/v1/forecast?latitude=35.8989&longitude=14.5146&current=temperature_2m,precipitation,rain,weather_code,wind_speed_10m&hourly=precipitation_probability,rain&forecast_days=1&timezone=Europe%2FBerlin';
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=35.8989&longitude=14.5146&current=temperature_2m,precipitation,rain,weather_code,wind_speed_10m&hourly=precipitation_probability,rain&forecast_days=2&timezone=Europe%2FMalta';
     
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 6000);
@@ -37,7 +38,7 @@ export async function fetchMaltaWeather(): Promise<{
     const response = await fetch(url, {
       signal: controller.signal,
       headers: { 'User-Agent': 'FleetDriverLive/1.0 (Malta; operations-decision-support)' },
-      next: { revalidate: CACHE_TTL_WEATHER_SECONDS },
+      cache: 'no-store',
     });
     clearTimeout(timeout);
 
@@ -48,9 +49,16 @@ export async function fetchMaltaWeather(): Promise<{
     const json = await response.json();
     const current = json.current || {};
     const hourly = json.hourly || {};
+    const providerMs = typeof current.time === 'string'
+      ? fromZonedTime(current.time, 'Europe/Malta').getTime() : NaN;
+    const providerAge = Date.now() - providerMs;
+    if (!Number.isFinite(providerMs) || providerAge > 90 * 60000 || providerAge < -15 * 60000 ||
+        !Number.isFinite(current.temperature_2m) || !Number.isFinite(current.weather_code)) {
+      throw new Error('Open-Meteo current payload missing, invalid, or outside freshness window');
+    }
 
-    // Locate current Malta hour index in hourly.time (fallback to 0 if unavailable)
-    let currentHourIdx = 0;
+    // Locate current Malta hour; missing coverage remains unknown.
+    let currentHourIdx = -1;
     if (Array.isArray(hourly.time)) {
       const nowMalta = new Date();
       const parts = new Intl.DateTimeFormat('en-CA', {
@@ -70,11 +78,12 @@ export async function fetchMaltaWeather(): Promise<{
     }
 
     // Compute next 3 hours total rain starting from current Malta hour
-    let next3hRain = 0;
-    if (Array.isArray(hourly.rain) && hourly.rain.length > currentHourIdx) {
-      next3hRain = hourly.rain
-        .slice(currentHourIdx, currentHourIdx + 3)
-        .reduce((acc: number, val: number) => acc + (val || 0), 0);
+    let next3hRain: number | null = null;
+    if (currentHourIdx >= 0 && Array.isArray(hourly.rain)) {
+      const window = hourly.rain.slice(currentHourIdx, currentHourIdx + 3);
+      if (window.length === 3 && window.every((value: unknown) => typeof value === 'number' && Number.isFinite(value))) {
+        next3hRain = window.reduce((acc: number, value: number) => acc + value, 0);
+      }
     }
 
     const fetchedAt = new Date().toISOString();
@@ -84,15 +93,16 @@ export async function fetchMaltaWeather(): Promise<{
       precipitationMm: typeof current.precipitation === 'number' ? current.precipitation : null,
       rainMm: typeof current.rain === 'number' ? current.rain : null,
       precipitationProbability:
+        currentHourIdx >= 0 &&
         Array.isArray(hourly.precipitation_probability) &&
         hourly.precipitation_probability.length > currentHourIdx
           ? hourly.precipitation_probability[currentHourIdx]
           : null,
       weatherCode: typeof current.weather_code === 'number' ? current.weather_code : null,
       windSpeedKmh: typeof current.wind_speed_10m === 'number' ? current.wind_speed_10m : null,
-      forecastNext3HoursRainMm: Math.round(next3hRain * 10) / 10,
+      forecastNext3HoursRainMm: next3hRain === null ? null : Math.round(next3hRain * 10) / 10,
       fetchedAt,
-      source: 'Open-Meteo API',
+      source: 'Open-Meteo modelled weather and forecast',
     };
 
     serverCache.set(CACHE_KEY, weatherData, CACHE_TTL_WEATHER_SECONDS, STALE_TOLERANCE_SECONDS);
