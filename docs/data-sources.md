@@ -1,5 +1,11 @@
 # External Data Sources & Failure Modes
 
+## Malta basemap
+
+The MapLibre map uses OpenFreeMap's hosted `liberty` vector style at `https://tiles.openfreemap.org/styles/liberty`. The map loads on the driver dashboard; no API key or paid service is required. The provider's public service is free and supplied without an availability warranty. Its terms allow normal embedded map use and place limits on offline bulk downloads, which this application does not implement. Attribution to OpenFreeMap, OpenMapTiles and OpenStreetMap contributors remains visible below the map and in MapLibre's attribution control. MapLibre's worker URL is explicitly configured for Next.js/Turbopack; without it the style loaded but vector tiles did not render. Sources: [OpenFreeMap quick start](https://openfreemap.org/quick_start/), [terms](https://openfreemap.org/tos/), and [MapLibre worker setup](https://maplibre.org/maplibre-gl-js/docs/), checked during this change. The basemap supplies geographic context only; it does not supply traffic, bookings or demand. If the style cannot load, the map shows a retry control while the zone list remains available.
+
+The previous keyless CARTO Voyager tile URLs were removed because CARTO now requires its own issued API key for external MapLibre use. No CARTO key or paid plan was activated. See [CARTO basemap terms](https://carto.com/legal/basemap-terms/).
+
 Ferrugia Bundy Drivers adheres to the strict **No Fake Live Data** rule:
 - Production UI never displays fabricated traffic, weather, flights, or events.
 - If a source fails or changes format, it displays as `Unavailable` or `Stale Cache`.

@@ -23,60 +23,54 @@ export const LiveMap: React.FC<LiveMapProps> = ({
   const mapInstanceRef = useRef<any>(null);
   const markersRef = useRef<any[]>([]);
   const [isMapLoaded, setIsMapLoaded] = useState(false);
+  const [mapError, setMapError] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     let isCancelled = false;
+    let loadTimeout: number | undefined;
 
     async function initMap() {
       if (!mapContainerRef.current || mapInstanceRef.current) return;
 
       try {
+        setMapError(false);
+        setIsMapLoaded(false);
         const maplibre = await import('maplibre-gl');
         import('maplibre-gl/dist/maplibre-gl.css');
+        maplibre.setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).toString());
 
         if (isCancelled) return;
 
         const map = new maplibre.Map({
           container: mapContainerRef.current,
-          style: {
-            version: 8,
-            sources: {
-              'osm-tiles': {
-                type: 'raster',
-                tiles: [
-                  'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-                  'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-                ],
-                tileSize: 256,
-                attribution: '© OpenStreetMap contributors, © CARTO',
-              },
-            },
-            layers: [
-              {
-                id: 'osm-layer',
-                type: 'raster',
-                source: 'osm-tiles',
-                minzoom: 0,
-                maxzoom: 19,
-              },
-            ],
-          },
+          style: 'https://tiles.openfreemap.org/styles/liberty',
           center: [MALTA_CENTER_COORDS.lng, MALTA_CENTER_COORDS.lat],
           zoom: 11,
           attributionControl: false,
         });
+        mapInstanceRef.current = map;
 
         map.addControl(new maplibre.NavigationControl({ showCompass: false }), 'top-right');
-        map.addControl(new maplibre.AttributionControl({ compact: true }), 'bottom-right');
+        map.addControl(new maplibre.AttributionControl({ compact: false }), 'bottom-right');
+        loadTimeout = window.setTimeout(() => {
+          if (!isCancelled && !map.loaded()) setMapError(true);
+        }, 12000);
 
         map.on('load', () => {
           if (!isCancelled) {
-            mapInstanceRef.current = map;
+            window.clearTimeout(loadTimeout);
+            map.resize();
             setIsMapLoaded(true);
+            setMapError(false);
           }
+        });
+        map.on('error', () => {
+          if (!isCancelled && !map.loaded()) setMapError(true);
         });
       } catch (err) {
         console.error('Failed to initialize MapLibre GL:', err);
+        if (!isCancelled) setMapError(true);
       }
     }
 
@@ -84,12 +78,13 @@ export const LiveMap: React.FC<LiveMapProps> = ({
 
     return () => {
       isCancelled = true;
+      window.clearTimeout(loadTimeout);
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
       }
     };
-  }, []);
+  }, [retryCount]);
 
   // Update Markers whenever zones or driver position change
   useEffect(() => {
@@ -252,7 +247,22 @@ export const LiveMap: React.FC<LiveMapProps> = ({
           </button>
         </div>
       </div>
-      <div ref={mapContainerRef} className="w-full h-72 md:h-96 relative bg-slate-950" />
+      <div className="relative">
+        <div ref={mapContainerRef} className="w-full h-72 md:h-96 bg-slate-950" aria-label="Map of Malta with driver and zone markers" />
+        {!isMapLoaded && (
+          <div className="absolute inset-0 flex items-center justify-center bg-slate-950/90 text-sm text-slate-200" role="status" data-testid="map-status">
+            {mapError ? (
+              <div className="text-center p-4">
+                <p>Map tiles are unavailable. Zone recommendations remain in the list.</p>
+                <button type="button" className="mt-3 rounded bg-blue-700 px-4 py-2 text-white" onClick={() => setRetryCount((count) => count + 1)}>Retry map</button>
+              </div>
+            ) : 'Loading Malta map…'}
+          </div>
+        )}
+      </div>
+      <p className="px-4 py-2 text-[11px] text-slate-400">
+        Basemap: <a className="underline" href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> · © <a className="underline" href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a> · Data © <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>. Map tiles are geographic context, not live traffic or ride demand.
+      </p>
     </div>
   );
 };
